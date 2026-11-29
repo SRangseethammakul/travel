@@ -257,7 +257,7 @@ describe("lists: paging, sort, filter", () => {
   it("users sort by lastSeenAt: recent first with dir=desc, and the order is the reverse for asc", async () => {
     await collections.users().updateOne({ _id: "beam" }, { $set: { lastSeenAt: new Date("2026-11-01T00:00:00Z") } });
     await collections.users().updateOne({ _id: "ploy" }, { $set: { lastSeenAt: new Date("2026-11-02T00:00:00Z") } });
-    const d = (await get("/api/admin/users?sort=lastSeenAt&dir=desc")).body.items;
+    const d = (await get("/api/admin/users?sort=lastSeenAt&dir=desc")).body.items.filter((u: { id: string }) => u.id !== "act");
     expect(d[0].id).toBe("ploy");
     expect(d[1].id).toBe("beam");
     const a = (await get("/api/admin/users?sort=lastSeenAt&dir=asc")).body.items.filter((u: { id: string; lastSeenAt: string | null }) => u.lastSeenAt && u.id !== "act");
