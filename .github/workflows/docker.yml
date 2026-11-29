@@ -120,13 +120,14 @@ jobs:
         uses: appleboy/ssh-action@v1
         env:
           IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           # Relative paths start from the SSH user's home directory.
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || 'travel-planner' }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: IMAGE_TAG,DEPLOY_PATH
+          envs: IMAGE_TAG,DEPLOY_PATH,REPO_URL
           script: |
             set -eu
             cd "$DEPLOY_PATH"
@@ -139,7 +140,11 @@ jobs:
                 echo "$v=$IMAGE_TAG" >> .env
               fi
             done
-            docker compose pull
+            # Only this app's services; the server's compose file may hold other apps too.
+            SERVICES="travel-backend travel-frontend"
+            docker compose pull $SERVICES
             # --wait blocks until the backend healthcheck passes, so a broken image fails the job.
-            docker compose up -d --wait
-            docker image prune -f
+            # --no-deps leaves every other service alone.
+            docker compose up -d --wait --no-deps $SERVICES
+            # Remove only this repo's unused images (label set by docker/metadata-action); other apps' images are untouched.
+            docker image prune -a -f --filter "label=org.opencontainers.image.source=$REPO_URL"
