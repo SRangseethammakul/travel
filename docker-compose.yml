@@ -1,11 +1,11 @@
 # Deploy: backend + frontend from the images CI pushes to Docker Hub, on the shared `bangkok` network.
 #   docker compose pull && docker compose up -d
-#   TRAVEL_BACKEND_TAG=sha-abc1234 docker compose up -d   # pin a version (default: latest)
+#   .env pins the version: TRAVEL_BACKEND_TAG / TRAVEL_FRONTEND_TAG (CI writes sha-<short>; empty = latest)
 # .env.travel holds the backend settings (see backend/.env.example): MONGODB_URI, NODE_ENV=production,
 # SESSION_SECRET, FILE_URL_SECRET, CORS_ORIGIN, PUBLIC_API_URL, TRUST_PROXY, STORAGE_DRIVER / S3_*, OAuth.
 services:
   travel-backend:
-    image: suttipongra/travel-backend:${TRAVEL_BACKEND_TAG-latest}
+    image: suttipongra/travel-backend:${TRAVEL_BACKEND_TAG:-latest}
     container_name: travel-backend
     restart: unless-stopped
     expose:
@@ -21,7 +21,7 @@ services:
       retries: 10
 
   travel-frontend:
-    image: suttipongra/travel-frontend:${TRAVEL_FRONTEND_TAG-latest}
+    image: suttipongra/travel-frontend:${TRAVEL_FRONTEND_TAG:-latest}
     container_name: travel-frontend
     restart: unless-stopped
     depends_on:

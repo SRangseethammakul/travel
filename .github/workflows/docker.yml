@@ -97,3 +97,49 @@ jobs:
             BACKEND_URL=${{ vars.BACKEND_URL || 'http://travel-backend:3000' }}
           # PRs only warm the cache; everything else pushes to Docker Hub.
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || 'type=registry' }}
+
+  # CD: after both images are pushed from main, SSH into the server and roll out this exact commit.
+  # Repo settings needed:
+  #   Secrets:   SSH_HOST, SSH_USER, SSH_PRIVATE_KEY, DEPLOY_PATH
+  #   DEPLOY_PATH = folder on the server with docker-compose.yml + .env.travel; default travel-planner, relative to home
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Never cancel a rollout halfway; queue the next one instead.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      # Same tag docker/metadata-action writes for type=sha (sha-<7 chars>).
+      - name: Image tag
+        id: tag
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+          # Relative paths start from the SSH user's home directory.
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || 'travel-planner' }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: IMAGE_TAG,DEPLOY_PATH
+          script: |
+            set -eu
+            cd "$DEPLOY_PATH"
+            # Save the deployed tag in .env so a manual `docker compose up -d` keeps this version.
+            touch .env
+            for v in TRAVEL_BACKEND_TAG TRAVEL_FRONTEND_TAG; do
+              if grep -q "^$v=" .env; then
+                sed -i "s|^$v=.*|$v=$IMAGE_TAG|" .env
+              else
+                echo "$v=$IMAGE_TAG" >> .env
+              fi
+            done
+            docker compose pull
+            # --wait blocks until the backend healthcheck passes, so a broken image fails the job.
+            docker compose up -d --wait
+            docker image prune -f
