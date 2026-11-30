@@ -60,6 +60,10 @@ _Avoid_: Payment, repayment, transfer
 A transfer the system proposes, computed from **Outstanding** so the group needs as few transfers as possible. It becomes a **Settlement** once someone acts on it.
 _Avoid_: Debt, settlement
 
+**Slip**:
+One file that proves money was paid — a transfer slip or a shop receipt. An **Expense** (any payment method) or a **Settlement** may have at most one Slip. It is evidence only and never changes any amount.
+_Avoid_: Receipt, proof, attachment
+
 ### Places and plans
 
 **Place**:

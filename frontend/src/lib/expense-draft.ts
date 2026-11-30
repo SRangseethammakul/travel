@@ -36,7 +36,7 @@ export interface ExpenseDraft {
   amounts?: Record<ID, Satang>;
   /** `shares` mode. */
   weights?: Record<ID, number>;
-  /** PromptPay only. undefined = keep the current slip, null = remove it. */
+  /** Any payment method. undefined = keep the current slip, null = remove it. */
   slip?: SlipMeta | null;
 }
 
@@ -68,7 +68,7 @@ export function checkExpenseDraft(
   const card = checkCardName(draft.method === "card" ? draft.cardName : undefined);
   if (!card.ok) return card;
   if (draft.slip && (draft.slip.size > MAX_SLIP_BYTES || !/^(image\/|application\/pdf$)/.test(draft.slip.mime))) {
-    return { ok: false, error: "สลิปต้องเป็นรูปหรือ PDF ขนาดไม่เกิน 10 MB" };
+    return { ok: false, error: "ไฟล์ต้องเป็นรูปหรือ PDF ขนาดไม่เกิน 10 MB" };
   }
 
   let split;

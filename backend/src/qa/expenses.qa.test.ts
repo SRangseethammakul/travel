@@ -129,6 +129,11 @@ describe("create — happy path and splitting", () => {
     const pp = await post("mint", { ...valid, method: "promptpay", slipDocId: "doc-insurance" });
     expect(pp.status).toBe(201);
     expect(pp.body.slipDocId).toBe("doc-insurance");
+    for (const method of ["cash", "card", "wallet"]) {
+      const res = await post("mint", { ...valid, method, slipDocId: "doc-insurance" });
+      expect(res.status).toBe(201);
+      expect(res.body.slipDocId).toBe("doc-insurance");
+    }
   });
 
   it("an Unclaimed Member can pay and share (khao-yai Kong)", async () => {

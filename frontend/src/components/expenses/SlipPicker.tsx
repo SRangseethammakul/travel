@@ -17,6 +17,8 @@ interface SlipPickerProps {
   onRemove: () => void;
   /** Dashed button text, e.g. "แนบสลิปการโอน (ไม่บังคับ)". */
   label: string;
+  /** What the attachment is called in messages: "สลิป" (default) or "ใบเสร็จ". */
+  noun?: string;
 }
 
 /**
@@ -24,7 +26,7 @@ interface SlipPickerProps {
  * below Next's 11 MB Server Action body limit). The File goes to the Server
  * Action, which uploads it to private storage.
  */
-export function SlipPicker({ value, onPick, onRemove, label }: SlipPickerProps) {
+export function SlipPicker({ value, onPick, onRemove, label, noun = "สลิป" }: SlipPickerProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
 
@@ -57,12 +59,12 @@ export function SlipPicker({ value, onPick, onRemove, label }: SlipPickerProps) 
           <Icon name="image" size={18} className="shrink-0 text-primary" />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-medium">{value.name}</span>
-            <span className="text-xs text-ink-muted">{value.size ? `แนบสลิปแล้ว · ${formatFileSize(value.size)}` : "สลิปที่แนบไว้"}</span>
+            <span className="text-xs text-ink-muted">{value.size ? `แนบ${noun}แล้ว · ${formatFileSize(value.size)}` : `${noun}ที่แนบไว้`}</span>
           </span>
           <button
             type="button"
             onClick={onRemove}
-            aria-label={`เอาสลิป ${value.name} ออก`}
+            aria-label={`เอา${noun} ${value.name} ออก`}
             className="min-h-11 shrink-0 cursor-pointer rounded-chip border-0 bg-transparent px-3 text-sm font-semibold text-danger hover:bg-danger-soft"
           >
             เอาออก

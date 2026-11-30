@@ -17,6 +17,7 @@ import { formatMoney } from "@/lib/money/format";
 import { formatBahtInput, parseBahtInput, satangToInput } from "@/lib/money/input";
 import { computeSplit, spreadRemaining, type SplitResult } from "@/lib/money/split";
 import { CardNameField } from "./CardNameField";
+import { slipLabel } from "@/utils/slip-label";
 import { SlipPicker } from "./SlipPicker";
 
 export interface FormMember {
@@ -158,14 +159,10 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
       participantIds,
       ...(mode === "amount" ? { amounts: Object.fromEntries(participantIds.map((id) => [id, amounts[id] ?? 0])) } : {}),
       ...(mode === "shares" ? { weights: Object.fromEntries(participantIds.map((id) => [id, weights[id] ?? 1])) } : {}),
-      ...(method === "promptpay"
-        ? slip !== undefined
-          ? { slip: slip && { name: slip.name, mime: slip.type, size: slip.size } }
-          : {}
-        : { slip: null }),
+      ...(slip !== undefined ? { slip: slip && { name: slip.name, mime: slip.type, size: slip.size } } : {}),
     };
     let slipForm: FormData | null = null;
-    if (method === "promptpay" && slip) {
+    if (slip) {
       slipForm = new FormData();
       slipForm.append("slip", slip);
     }
@@ -296,18 +293,17 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
             })}
           </div>
 
-          {method === "promptpay" ? (
-            <div className="mt-2.5">
-              <SlipPicker
-                label="แนบสลิปการโอน (ไม่บังคับ)"
-                value={slip ? { name: slip.name, size: slip.size } : slip === undefined && initial.slipName ? { name: initial.slipName } : null}
-                onPick={setSlip}
-                onRemove={() => setSlip(null)}
-              />
-            </div>
-          ) : null}
-
           {method === "card" ? <CardNameField value={cardName} onChange={setCardName} usedNames={usedCardNames} /> : null}
+
+          <div className="mt-2.5">
+            <SlipPicker
+              label={`แนบ${slipLabel(method)} (ไม่บังคับ)`}
+              noun={slipLabel(method)}
+              value={slip ? { name: slip.name, size: slip.size } : slip === undefined && initial.slipName ? { name: initial.slipName } : null}
+              onPick={setSlip}
+              onRemove={() => setSlip(null)}
+            />
+          </div>
         </fieldset>
 
         <section aria-labelledby={`${ids}-split`} className="flex flex-col gap-2">
