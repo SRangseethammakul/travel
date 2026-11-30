@@ -9,6 +9,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { IconLink } from "@/components/ui/IconButton";
 import { Money } from "@/components/ui/Money";
 import { getDocument, getDocumentUrl, getExpense, getMembers, requireTripMember } from "@/lib/api";
+import { slipLabel } from "@/utils/slip-label";
 import type { PaymentMethod } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { daysBetween, formatDate, formatTimestamp } from "@/lib/date";
@@ -89,7 +90,7 @@ export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[t
                 {cardDetail ? <span className="font-normal text-ink-muted"> · {cardDetail}</span> : null}
               </span>
             </span>
-            {slip ? <SlipButton name={slip.name} size={slip.size} mime={slip.mime} label="ดูใบเสร็จ" url={slipUrl} /> : null}
+            {slip ? <SlipButton name={slip.name} size={slip.size} mime={slip.mime} label={`ดู${slipLabel(expense.method)}`} url={slipUrl} /> : null}
           </div>
         </section>
 

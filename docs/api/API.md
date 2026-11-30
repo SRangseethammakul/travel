@@ -93,7 +93,7 @@ Roles column: **any** = any Member of the trip · **editor+** = owner or editor 
 | B13 | `GET /api/trips/:tripId/documents/:docId/url` | any | → `{ url, expiresAt }` signed URL |
 | B14 | `DELETE /api/trips/:tripId/documents/:docId` | owner or uploader | → `204` |
 
-Slips for Expenses and Settlements use B12 and then pass `slipDocId`.
+Slips for Expenses and Settlements use B12 and then pass `slipDocId`. A Slip (transfer slip or shop receipt) is allowed on an Expense for any payment method (cash / promptpay / card / wallet), at most one per Expense.
 
 ### Places, tags, areas (phase 4: AddPlace 8/15, ManageTags 17)
 
@@ -143,7 +143,7 @@ City Legs are edited with B2 (`legs`).
 | # | Method & path | Role | Body → Response |
 | --- | --- | --- | --- |
 | B29 | `POST /api/trips/:tripId/expenses` | editor+ | `{ title, category, payerId, method, cardName?, cardLast4?, amount, splitMode, shares: { memberId, amount?, weight? }[], slipDocId?, note?, date }` → `Expense` |
-| B30 | `PATCH /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | same fields, partial → `Expense` |
+| B30 | `PATCH /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | same fields, partial → `Expense`. Changing `method` keeps the existing slip; `slipDocId: null` removes it |
 | B31 | `DELETE /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | → `204` |
 | B32 | `POST /api/trips/:tripId/settlements` | self (sender) | `{ toId, amount?, slipDocId? }` → `Settlement` with `status: 'sent'` (the sender reports a transfer; `fromId` = Current Member; `toId` must be an `active` Member, else `400`; see the Settlement rules below) |
 | B33 | `POST /api/trips/:tripId/settlements/:id/confirm` | self (receiver) | → `Settlement` with `status: 'confirmed'`; not `sent` → 409 |

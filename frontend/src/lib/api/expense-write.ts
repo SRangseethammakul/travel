@@ -33,7 +33,7 @@ export async function writeExpense(
   draft: ExpenseDraft,
   slipForm?: FormData | null,
 ): Promise<{ error: string } | { expense: Expense; trip: Trip }> {
-  const file = draft.method === "promptpay" ? slipFile(slipForm) : null;
+  const file = slipFile(slipForm);
   if (file) draft = { ...draft, slip: { name: file.name, mime: file.type, size: file.size } };
 
   let uploaded: ID | null = null;

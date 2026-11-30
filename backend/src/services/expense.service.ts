@@ -22,7 +22,7 @@ type ExpenseFields = Omit<z.infer<typeof ExpenseCreateBody>, "shares"> & { share
 /**
  * Checks the rules zod cannot (400): payer and sharers are active Members of the trip (or already
  * on the Expense being edited, so a soft-removed Member does not lock old Expenses), the card
- * digits / card name only for card, the slip only for promptpay and from this trip; then resolves every
+ * digits / card name only for card, the slip (any method) from this trip; then resolves every
  * Share so they sum exactly to the amount.
  */
 async function resolveFields(tripId: string, f: ExpenseFields, alreadyOn: string[] = []) {
@@ -33,7 +33,6 @@ async function resolveFields(tripId: string, f: ExpenseFields, alreadyOn: string
   }
   if (f.cardLast4 && f.method !== "card") throw bad("invalid_card", "ใส่เลขท้ายบัตรได้เฉพาะการจ่ายด้วยบัตร");
   if (f.cardName && f.method !== "card") throw bad("invalid_card", "ใส่ชื่อบัตรได้เฉพาะการจ่ายด้วยบัตร");
-  if (f.slipDocId && f.method !== "promptpay") throw bad("invalid_slip", "แนบสลิปได้เฉพาะการโอน/พร้อมเพย์");
   if (f.slipDocId && !(await documentsExist(tripId, [f.slipDocId]))) throw bad("unknown_document", "ไม่พบสลิปในทริปนี้");
   try {
     return split({ mode: f.splitMode, total: f.amount, payerId: f.payerId, shares: f.shares });
@@ -103,13 +102,13 @@ export async function patch(me: MemberDoc, expenseId: string, parseBody: () => z
     category: body.category ?? existing.category,
     payerId: body.payerId ?? existing.payerId,
     method,
-    // Changing the method away from card / promptpay drops the card digits / slip.
+    // Changing the method away from card drops the card digits; the slip is kept for any method.
     cardLast4: body.cardLast4 === undefined ? (method === "card" ? existing.cardLast4 : undefined) : (body.cardLast4 ?? undefined),
     cardName: body.cardName === undefined ? (method === "card" ? existing.cardName : undefined) : (body.cardName ?? undefined),
     amount: body.amount ?? existing.amount,
     splitMode: body.splitMode ?? existing.splitMode,
     shares: body.shares ?? existing.shares,
-    slipDocId: body.slipDocId === undefined ? (method === "promptpay" ? existing.slipDocId : undefined) : (body.slipDocId ?? undefined),
+    slipDocId: body.slipDocId === undefined ? existing.slipDocId : (body.slipDocId ?? undefined),
     note: body.note === undefined ? existing.note : (body.note ?? undefined),
     date: body.date ?? existing.date,
   };

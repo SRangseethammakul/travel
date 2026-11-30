@@ -146,14 +146,27 @@ describe("Expense PATCH (B30) — payment-method details", () => {
     expect(res.body.cardLast4).toBeUndefined();
   });
 
-  it("changing method promptpay → cash drops slipDocId", async () => {
+  async function slipExpense(method: string) {
     const slip = await upload(app(), T, "mint", PDF, { kind: "slip" });
     const created = await request(app()).post(`${api}/expenses`).set(as("mint")).send({
-      title: "ค่ารถ", category: "transport", payerId: M("mint"), method: "promptpay", slipDocId: slip.body.id,
+      title: "ค่ารถ", category: "transport", payerId: M("mint"), method, slipDocId: slip.body.id,
       amount: 9_000, splitMode: "equal", shares: [{ memberId: M("mint") }, { memberId: M("ploy") }], date: "2026-12-13",
     });
     expect(created.status).toBe(201);
-    const res = await request(app()).patch(`${api}/expenses/${created.body.id}`).set(as("mint")).send({ method: "cash" });
+    expect(created.body.slipDocId).toBe(slip.body.id);
+    return created.body;
+  }
+
+  it("changing method promptpay → cash keeps slipDocId", async () => {
+    const e = await slipExpense("promptpay");
+    const res = await request(app()).patch(`${api}/expenses/${e.id}`).set(as("mint")).send({ method: "cash" });
+    expect(res.status).toBe(200);
+    expect(res.body.slipDocId).toBe(e.slipDocId);
+  });
+
+  it("slipDocId: null removes the slip", async () => {
+    const e = await slipExpense("cash");
+    const res = await request(app()).patch(`${api}/expenses/${e.id}`).set(as("mint")).send({ slipDocId: null });
     expect(res.status).toBe(200);
     expect(res.body.slipDocId).toBeUndefined();
   });
