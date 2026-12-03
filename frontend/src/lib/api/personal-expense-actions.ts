@@ -58,6 +58,28 @@ export async function savePersonalExpense(tripId: ID, id: ID | null, draft: Pers
   redirect(personalView(tripId));
 }
 
+/**
+ * B45 without the redirect: the form uploads the picked photos (B47a) to the new record, then opens the
+ * personal view itself. Returns the new id.
+ */
+export async function createPersonalExpense(tripId: ID, draft: PersonalExpenseDraft): Promise<{ error: string } | { id: ID }> {
+  try {
+    const trip = await getTrip(tripId);
+    if (!trip) return { error: "ไม่พบทริปนี้" };
+    const checked = checkPersonalExpenseDraft(draft, trip);
+    if (!checked.ok) return { error: checked.error };
+    const { note, cardName, ...rest } = checked.value;
+    const created = await apiFetch<PersonalExpense>(listPath(tripId), {
+      method: "POST",
+      json: { ...rest, ...(note ? { note } : {}), ...(cardName ? { cardName } : {}) },
+    });
+    revalidate(tripId);
+    return { id: created.id };
+  } catch (e) {
+    return { error: actionError(e).error };
+  }
+}
+
 /** B47. Deleting a record that is already gone counts as done. */
 export async function removePersonalExpense(tripId: ID, id: ID): Promise<ActionResult> {
   try {

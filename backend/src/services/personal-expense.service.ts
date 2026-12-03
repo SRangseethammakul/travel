@@ -10,6 +10,7 @@ import {
 import { findTripById } from "../models/trip.model.js";
 import type { MemberDoc, PersonalExpenseDoc } from "../schemas/models.js";
 import type { PersonalExpenseCreateBody, PersonalExpenseUpdateBody } from "../schemas/personal-expense.inputs.js";
+import { removeFiles } from "../storage/files.js";
 import type { z } from "zod";
 
 /*
@@ -50,7 +51,7 @@ export async function create(me: MemberDoc, body: z.infer<typeof PersonalExpense
     baseAmount: body.amount,
     method: body.method,
     ...(body.cardName ? { cardName: body.cardName } : {}),
-    ...(body.note !== undefined ? { note: body.note } : {}),
+    ...(body.note?.trim() ? { note: body.note } : {}), // blank = no note
     date: body.date,
     createdAt: new Date(),
   };
@@ -68,11 +69,11 @@ export async function edit(me: MemberDoc, id: string, patch: z.infer<typeof Pers
   const { note, cardName, ...rest } = patch;
   const $set: Partial<PersonalExpenseDoc> = { ...rest, updatedAt: new Date() };
   if (patch.amount !== undefined) $set.baseAmount = patch.amount;
-  if (typeof note === "string") $set.note = note;
+  if (typeof note === "string" && note.trim()) $set.note = note;
   if (typeof cardName === "string") $set.cardName = cardName;
   // `null` removes the card name; so does moving the method away from card.
   const $unset: { note?: ""; cardName?: "" } = {};
-  if (note === null) $unset.note = "";
+  if (note === null || (typeof note === "string" && !note.trim())) $unset.note = "";
   if (cardName === null || (cardName === undefined && method !== "card")) $unset.cardName = "";
   const updated = await updatePersonalExpense(me.tripId, me._id, existing._id, {
     $set,
@@ -84,5 +85,7 @@ export async function edit(me: MemberDoc, id: string, patch: z.infer<typeof Pers
 
 /** B47 — only my own record. */
 export async function remove(me: MemberDoc, id: string): Promise<void> {
-  if (!(await deletePersonalExpense(me.tripId, me._id, id))) throw notFound();
+  const deleted = await deletePersonalExpense(me.tripId, me._id, id);
+  if (!deleted) throw notFound();
+  await removeFiles((deleted.photos ?? []).map((p) => p.fileKey));
 }

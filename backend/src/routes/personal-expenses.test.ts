@@ -65,6 +65,7 @@ describe("CRUD", () => {
       method: "card",
       cardName: "KBank",
       date: "2026-12-13",
+      photos: [],
       createdAt: expect.any(String),
     });
     // Other Members see none of Act's records.

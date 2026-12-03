@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { DeletePersonalExpenseButton } from "@/components/expenses/DeletePersonalExpenseButton";
+import { ExpensePhotos } from "@/components/expenses/ExpensePhotos";
 import { PersonalExpenseForm } from "@/components/expenses/PersonalExpenseForm";
 import { BackHeader } from "@/components/ui/BackHeader";
 import { getExpenses, getPersonalExpenses, requireTripMember } from "@/lib/api";
@@ -32,6 +33,7 @@ export default async function EditPersonalExpensePage({ params }: PageProps<"/tr
           note: record.note ?? "",
         }}
       >
+        <ExpensePhotos tripId={tripId} id={record.id} title={record.title} photos={record.photos} canManage personal className="rounded-tile border border-line bg-bg/60 p-3.5" />
         <DeletePersonalExpenseButton tripId={tripId} id={record.id} title={record.title} />
       </PersonalExpenseForm>
     </div>

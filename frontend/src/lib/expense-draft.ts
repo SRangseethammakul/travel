@@ -38,13 +38,16 @@ export interface ExpenseDraft {
   weights?: Record<ID, number>;
   /** Any payment method. undefined = keep the current slip, null = remove it. */
   slip?: SlipMeta | null;
+  /** undefined = leave the note alone (PATCH keeps it); "" = none / clear. */
+  note?: string;
 }
 
 export const MAX_TITLE = 80;
+export const MAX_NOTE = 2000;
 export const MAX_SLIP_BYTES = 10 * 1024 * 1024;
 
 export type DraftResult =
-  | { ok: true; title: string; shares: Share[]; cardName?: string }
+  | { ok: true; title: string; shares: Share[]; cardName?: string; note?: string }
   | { ok: false; error: string };
 
 export function checkExpenseDraft(
@@ -67,6 +70,8 @@ export function checkExpenseDraft(
   }
   const card = checkCardName(draft.method === "card" ? draft.cardName : undefined);
   if (!card.ok) return card;
+  const note = draft.note?.trim();
+  if (note && note.length > MAX_NOTE) return { ok: false, error: `โน้ตยาวได้ไม่เกิน ${MAX_NOTE} ตัวอักษร` };
   if (draft.slip && (draft.slip.size > MAX_SLIP_BYTES || !/^(image\/|application\/pdf$)/.test(draft.slip.mime))) {
     return { ok: false, error: "ไฟล์ต้องเป็นรูปหรือ PDF ขนาดไม่เกิน 10 MB" };
   }
@@ -85,7 +90,7 @@ export function checkExpenseDraft(
     return { ok: false, error: "ข้อมูลการหารไม่ถูกต้อง" };
   }
   if (!split.balanced) return { ok: false, error: "ยอดที่แบ่งยังไม่ตรงกับจำนวนเงิน" };
-  return { ok: true, title, shares: split.shares, ...(card.cardName ? { cardName: card.cardName } : {}) };
+  return { ok: true, title, shares: split.shares, ...(card.cardName ? { cardName: card.cardName } : {}), ...(note ? { note } : {}) };
 }
 
 /** Default date for a new expense: today when inside the trip, else the nearest trip day. */

@@ -13,6 +13,23 @@ const localDateTime = { bsonType: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{
 const hhmm = { bsonType: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" };
 const date = { bsonType: "date" };
 const text = (max: number) => ({ bsonType: "string", maxLength: max });
+const photos = {
+  bsonType: "array",
+  maxItems: 10,
+  items: {
+    bsonType: "object",
+    additionalProperties: false,
+    required: ["_id", "fileKey", "mime", "size", "uploadedBy", "createdAt"],
+    properties: {
+      _id: id,
+      fileKey: text(500),
+      mime: { enum: ["image/jpeg", "image/png", "image/heic", "image/webp"] },
+      size: { bsonType: ["int", "long"], minimum: 1, maximum: 20971520 },
+      uploadedBy: id,
+      createdAt: date,
+    },
+  },
+};
 const hop = {
   bsonType: "object",
   additionalProperties: false,
@@ -212,23 +229,7 @@ export const collectionDefs: CollectionDef[] = [
               expenseId: id,
             },
           },
-          photos: {
-            bsonType: "array",
-            maxItems: 10,
-            items: {
-              bsonType: "object",
-              additionalProperties: false,
-              required: ["_id", "fileKey", "mime", "size", "uploadedBy", "createdAt"],
-              properties: {
-                _id: id,
-                fileKey: text(500),
-                mime: { enum: ["image/jpeg", "image/png", "image/heic", "image/webp"] },
-                size: { bsonType: ["int", "long"], minimum: 1, maximum: 20971520 },
-                uploadedBy: id,
-                createdAt: date,
-              },
-            },
-          },
+          photos,
           createdBy: id,
           createdAt: date,
           updatedAt: date,
@@ -347,6 +348,7 @@ export const collectionDefs: CollectionDef[] = [
           slipDocId: id,
           note: text(2000),
           date: isoDate,
+          photos,
           createdBy: id,
           createdAt: date,
           updatedBy: id,
@@ -376,6 +378,7 @@ export const collectionDefs: CollectionDef[] = [
           cardName: { bsonType: "string", minLength: 1, maxLength: 30 },
           note: text(2000),
           date: isoDate,
+          photos,
           createdAt: date,
           updatedAt: date,
         },

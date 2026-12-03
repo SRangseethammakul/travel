@@ -1,23 +1,28 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, useTransition, type FormEvent } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { Money } from "@/components/ui/Money";
+import { NewPhotoPicker } from "@/components/photos/NewPhotoPicker";
 import { Segmented } from "@/components/ui/Segmented";
-import { saveExpense, saveStayExpense, saveTransitExpense } from "@/lib/api/expense-actions";
+import { fieldLabelClass, textareaClass } from "@/components/ui/field";
+import { createExpense, saveExpense, saveStayExpense, saveTransitExpense } from "@/lib/api/expense-actions";
+import { flashPhotoFailures, uploadExpensePhotoAction } from "@/lib/api/expense-photo-actions";
 import type { ColorKey, ExpenseCategory, ID, PaymentMethod, SplitMode } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
-import { EXPENSE_CATEGORIES, MAX_TITLE, PAYMENT_METHODS, type ExpenseDraft } from "@/lib/expense-draft";
+import { EXPENSE_CATEGORIES, MAX_NOTE, MAX_TITLE, PAYMENT_METHODS, type ExpenseDraft } from "@/lib/expense-draft";
 import { expenseCategoryFormLabel, paymentMethodLabel, splitModeLabel } from "@/lib/labels";
 import { formatMoney } from "@/lib/money/format";
 import { formatBahtInput, parseBahtInput, satangToInput } from "@/lib/money/input";
 import { computeSplit, spreadRemaining, type SplitResult } from "@/lib/money/split";
 import { CardNameField } from "./CardNameField";
 import { slipLabel } from "@/utils/slip-label";
+import { uploadPickedPhotos } from "@/utils/upload-photos";
 import { SlipPicker } from "./SlipPicker";
 
 export interface FormMember {
@@ -39,6 +44,7 @@ export interface ExpenseFormInitial {
   participantIds: ID[];
   amounts: Record<ID, number>;
   weights: Record<ID, number>;
+  note: string;
   /** Name of the slip already attached (edit only). */
   slipName: string | null;
 }
@@ -81,8 +87,15 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
   const [weights, setWeights] = useState<Record<ID, number>>(initial.weights);
   // undefined = keep the existing slip, null = removed, File = newly picked (uploaded by the action).
   const [slip, setSlip] = useState<File | null | undefined>(undefined);
+  const [note, setNote] = useState(initial.note);
+  // New plain Expense only: photos picked before it exists, uploaded after it is saved.
+  const [photos, setPhotos] = useState<File[]>([]);
+  /** "2/5" while the picked photos upload after the save. */
+  const [photoProgress, setPhotoProgress] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const withPhotos = !expenseId && !transitId && !stayPlaceId;
 
   const amount = parseBahtInput(amountText) ?? 0;
   const participantIds = members.filter((m) => selected.has(m.id)).map((m) => m.id);
@@ -159,6 +172,7 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
       participantIds,
       ...(mode === "amount" ? { amounts: Object.fromEntries(participantIds.map((id) => [id, amounts[id] ?? 0])) } : {}),
       ...(mode === "shares" ? { weights: Object.fromEntries(participantIds.map((id) => [id, weights[id] ?? 1])) } : {}),
+      note,
       ...(slip !== undefined ? { slip: slip && { name: slip.name, mime: slip.type, size: slip.size } } : {}),
     };
     let slipForm: FormData | null = null;
@@ -167,6 +181,19 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
       slipForm.append("slip", slip);
     }
     startTransition(async () => {
+      if (withPhotos && photos.length) {
+        // B29, then B31a per photo. The Expense stays saved when a photo fails: open its page, where photos can be added again.
+        const created = await createExpense(tripId, draft, slipForm);
+        if ("error" in created) {
+          setError(created.error);
+          return;
+        }
+        const failed = await uploadPickedPhotos(photos, (f) => uploadExpensePhotoAction(tripId, created.expenseId, f), setPhotoProgress);
+        const base = `/trips/${encodeURIComponent(tripId)}/expenses`;
+        if (failed) await flashPhotoFailures(failed);
+        router.push(failed ? `${base}/${encodeURIComponent(created.expenseId)}` : base);
+        return;
+      }
       const result =
         transitId && !expenseId
           ? await saveTransitExpense(tripId, transitId, draft, slipForm)
@@ -440,6 +467,23 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
             ) : null}
           </div>
         </section>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${ids}-note`} className={fieldLabelClass}>
+            โน้ต (ไม่บังคับ)
+          </label>
+          <textarea
+            id={`${ids}-note`}
+            rows={3}
+            maxLength={MAX_NOTE}
+            placeholder="เช่น ซื้อฝากที่บ้าน"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className={textareaClass}
+          />
+        </div>
+
+        {withPhotos ? <NewPhotoPicker files={photos} onChange={setPhotos} disabled={pending} hint="เพิ่มรูปของที่ซื้อหรือบรรยากาศไว้เป็นความจำ รูปจะอัปโหลดตอนกดบันทึก" /> : null}
       </div>
 
       <footer className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface px-5 pt-3 pb-[calc(28px+env(safe-area-inset-bottom))]">
@@ -449,7 +493,7 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
           </p>
         ) : null}
         <Button type="submit" size="lg" block disabled={!canSave} aria-busy={pending || undefined} className="h-[54px]">
-          {pending ? "กำลังบันทึก…" : `บันทึก · ${saveLabel}`}
+          {pending ? (photoProgress ? `กำลังอัปโหลดรูป ${photoProgress}…` : "กำลังบันทึก…") : `บันทึก · ${saveLabel}`}
         </Button>
       </footer>
     </form>

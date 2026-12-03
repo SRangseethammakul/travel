@@ -39,7 +39,7 @@ Roles column: **any** = any Member of the trip · **editor+** = owner or editor 
 | A9 | `GET /api/me/tags` | signed in | `getUserTags(userId)` | `Tag[]` — the current User's tags only (ManageTags) |
 | A10 | `GET /api/trips/:tripId/plan` | any | `getPlanItems()` | `PlanItem[]` sorted by day, then time (untimed last), then insertion order |
 | A11 | `GET /api/trips/:tripId/expenses` | any (viewers too, all Expenses) | `getExpenses()` | `Expense[]` sorted by `date`, then `createdAt` |
-| A12 | `GET /api/trips/:tripId/expenses/:expenseId` | any (viewers too) | `getExpense()` | `Expense` |
+| A12 | `GET /api/trips/:tripId/expenses/:expenseId` | any (viewers too) | `getExpense()` | `Expense` (A11/A12/B29/B30 all carry `photos: ExpensePhoto[]`, see "Expense photos") |
 | A13 | `GET /api/trips/:tripId/settlements` | any (viewers too, all Settlements) | `getSettlements()` | `Settlement[]` |
 | A14 | `GET /api/trips/:tripId/balances` | any (viewer: own numbers only) | `getTripBalances()` | `TripBalances` (see below) |
 | A15 | `GET /api/trips/:tripId/checklist` | any | `getChecklist()` | `ChecklistItem[]` — group items + the Current Member's personal items only |
@@ -145,6 +145,8 @@ City Legs are edited with B2 (`legs`).
 | B29 | `POST /api/trips/:tripId/expenses` | editor+ | `{ title, category, payerId, method, cardName?, cardLast4?, amount, splitMode, shares: { memberId, amount?, weight? }[], slipDocId?, note?, date }` → `Expense` |
 | B30 | `PATCH /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | same fields, partial → `Expense`. Changing `method` keeps the existing slip; `slipDocId: null` removes it |
 | B31 | `DELETE /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | → `204` |
+| B31a | `POST /api/trips/:tripId/expenses/:expenseId/photos` | owner, or editor who created it | multipart `file` (JPEG/PNG/WebP/HEIC, type read from the bytes, 10 MB, max 10 photos per Expense) → `201` `ExpensePhoto`. `400 file_required` / `unsupported_file_type`, `413 file_too_large`, `409 photo_limit`, `403` for anyone else (viewers too), `404` unknown Expense. No Activity. |
+| B31b | `DELETE /api/trips/:tripId/expenses/:expenseId/photos/:photoId` | owner, or editor who created it | → `204` (`403` for anyone else, `404 photo_not_found`). No Activity. |
 | B32 | `POST /api/trips/:tripId/settlements` | self (sender) | `{ toId, amount?, slipDocId? }` → `Settlement` with `status: 'sent'` (the sender reports a transfer; `fromId` = Current Member; `toId` must be an `active` Member, else `400`; see the Settlement rules below) |
 | B33 | `POST /api/trips/:tripId/settlements/:id/confirm` | self (receiver) | → `Settlement` with `status: 'confirmed'`; not `sent` → 409 |
 | B34 | `POST /api/trips/:tripId/settlements/:id/slip` | self (sender) | `{ slipDocId }` → `Settlement` (replace the slip while still `sent`) |
@@ -167,6 +169,19 @@ B32 checks, in order:
 5. **Limit (BUG-B6):** `amount` + all my other `sent` Settlements ≤ −(my Outstanding). Over (or nothing left to report) → 400 `amount_too_large`, the message names what is left. Outstanding counts `confirmed` Settlements only. Without `amount`, the Suggested Transfer is used, lowered to what is left.
 6. Parallel reports to different receivers: after inserting, the server re-checks the limit and deletes its own report if the total is now over (400). Both requests may be refused; both are never kept. Remaining risk without a transaction: for a few milliseconds the backed-out report is readable (A13/A14), and if the receiver confirms it in that window it is kept.
 
+**Expense photos.** Every `Expense` response (A11, A12, B29, B30) and every `PersonalExpense` response (B44, B45, B46) has `photos: ExpensePhoto[]` (`[]` when none), oldest first. Separate from the Slip (`slipDocId`, one file, group Expense only). Viewers and all Members see a group Expense's photos; a Personal Expense's photos are only ever signed for its owner.
+
+```ts
+ExpensePhoto = {
+  id: string; mime: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic';
+  size: number; uploadedBy: string /* Member id */; createdAt: string /* ISO */;
+  url: string;             // signed, ~15 minutes, no session needed
+  urlExpiresAt: string;    // ISO
+}
+```
+
+Same storage as Place photos. Local driver URLs: `${PUBLIC_API_URL}/api/files/expenses/:expenseId/photos/:photoId?exp&sig` and `/api/files/personal-expenses/:id/photos/:photoId?exp&sig`; the signature covers the kind, so one cannot open the other's path. Deleting an Expense (B31), a Personal Expense (B47), a hard-removed Member's Personal Expenses (B6) or the Trip (B3) deletes the photo files. `note` on both kinds (B29/B30, B45/B46): a blank `note` (`""` or only whitespace) means no note, so the key is absent, on create and PATCH, exactly like `note: null` on PATCH; a non-blank note is stored as sent, not trimmed. PATCH of a group Expense never changes `photos`.
+
 ### Checklist (phase 5: Checklist 22)
 
 | # | Method & path | Role | Body → Response |
@@ -187,9 +202,11 @@ A Personal Expense is private to the Member who made it (`ownerId` = Current Mem
 | B44 | `GET /api/trips/:tripId/personal-expenses` | any (own only) | → `PersonalExpense[]`, sorted by `date`, then `createdAt` |
 | B45 | `POST /api/trips/:tripId/personal-expenses` | any | `{ title, category, amount, method, cardName?, date, note? }` → `201 PersonalExpense` |
 | B46 | `PATCH /api/trips/:tripId/personal-expenses/:id` | owner of the record | same fields, partial; `note: null` / `cardName: null` remove them; changing `method` away from card drops `cardName`; empty body → `400` → `PersonalExpense` |
-| B47 | `DELETE /api/trips/:tripId/personal-expenses/:id` | owner of the record | → `204` |
+| B47 | `DELETE /api/trips/:tripId/personal-expenses/:id` | owner of the record | → `204` (also removes its photo files) |
+| B47a | `POST /api/trips/:tripId/personal-expenses/:id/photos` | owner of the record | multipart `file`, same rules as B31a → `201` `ExpensePhoto`. Anyone else (any role) gets `404 personal_expense_not_found`. No Activity. |
+| B47b | `DELETE /api/trips/:tripId/personal-expenses/:id/photos/:photoId` | owner of the record | → `204` (`404 photo_not_found`; `404 personal_expense_not_found` for anyone else). No Activity. |
 
-`PersonalExpense` = `{ id, tripId, ownerId, title, category, amount, currency: 'THB', baseAmount, method, note?, date, createdAt, updatedAt? }`.
+`PersonalExpense` = `{ id, tripId, ownerId, title, category, amount, currency: 'THB', baseAmount, method, note?, date, photos: ExpensePhoto[], createdAt, updatedAt? }`.
 - `category`: `stay | transport | food | activity | other | shopping` (group Expenses keep the first 5 only).
 - `amount`: integer satang > 0; `baseAmount` = `amount`. `method`: `cash | promptpay | card | wallet`. `date`: `YYYY-MM-DD` inside the trip.
 - Errors: invalid body → `400 invalid_input`; date outside the trip → `400 date_outside_trip`; another Member's record or an unknown id → `404 personal_expense_not_found`.

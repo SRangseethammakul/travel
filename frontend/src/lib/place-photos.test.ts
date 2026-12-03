@@ -53,3 +53,11 @@ describe("photo permissions", () => {
     expect(canDeletePlacePhoto({ id: "m2", role: "viewer" }, photo)).toBe(false);
   });
 });
+
+describe("photoErrorMessage noun", () => {
+  it("names what owns the photos", () => {
+    expect(photoErrorMessage("photo_limit")).toContain("สถานที่นี้");
+    expect(photoErrorMessage("photo_limit", undefined, "รายการนี้")).toBe("รายการนี้มีรูปครบ 10 รูปแล้ว");
+    expect(photoErrorMessage("forbidden", undefined, "รายการนี้")).toContain("รายการนี้");
+  });
+});

@@ -103,3 +103,8 @@ export function canDeletePlacePhoto(me: Me, photo: { uploadedBy: string }): bool
   if (me.role === "owner") return true;
   return me.role === "editor" && photo.uploadedBy === me.id;
 }
+
+/** Expense Photos on a group Expense: whoever may edit the Expense (owner, or the editor who created it). */
+export function canManageExpensePhotos(me: Me, expense: Pick<Expense, "createdBy">): boolean {
+  return canEditExpense(me, expense);
+}

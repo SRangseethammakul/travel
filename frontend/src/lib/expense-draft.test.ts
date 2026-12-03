@@ -26,6 +26,17 @@ describe("checkExpenseDraft", () => {
     }
   });
 
+  it("trims the note and leaves it out when blank", () => {
+    const withNote = checkExpenseDraft({ ...base, note: "  ซื้อฝากที่บ้าน " }, members, trip);
+    expect(withNote.ok && withNote.note).toBe("ซื้อฝากที่บ้าน");
+    const blank = checkExpenseDraft({ ...base, note: "   " }, members, trip);
+    expect(blank.ok && blank.note).toBeUndefined();
+  });
+
+  it("rejects a note over 2000 characters", () => {
+    expect(checkExpenseDraft({ ...base, note: "x".repeat(2001) }, members, trip)).toEqual({ ok: false, error: "โน้ตยาวได้ไม่เกิน 2000 ตัวอักษร" });
+  });
+
   it("rejects amounts that do not add up exactly", () => {
     const r = checkExpenseDraft({ ...base, amounts: { ...base.amounts, act: 119_999 } }, members, trip);
     expect(r).toEqual({ ok: false, error: "ยอดที่แบ่งยังไม่ตรงกับจำนวนเงิน" });

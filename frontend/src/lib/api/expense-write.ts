@@ -58,10 +58,13 @@ export async function writeExpense(
         ? {
             // PATCH: null clears the field, a missing key keeps it. Legacy cardLast4 is never sent, so old data keeps it.
             cardName: card ?? null,
+            // note: null clears it; undefined (draft has no note field) keeps it.
+            ...(draft.note !== undefined ? { note: checked.note ?? null } : {}),
             ...(uploaded ? { slipDocId: uploaded } : draft.slip === null ? { slipDocId: null } : {}),
           }
         : {
             ...(card ? { cardName: card } : {}),
+            ...(checked.note ? { note: checked.note } : {}),
             ...(uploaded ? { slipDocId: uploaded } : {}),
           }),
     };

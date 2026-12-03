@@ -22,6 +22,7 @@ import {
 } from "../models/member.model.js";
 import type { AddMemberInput } from "../schemas/member.inputs.js";
 import type { MemberDoc } from "../schemas/models.js";
+import { removeFiles } from "../storage/files.js";
 import type { z } from "zod";
 
 const memberNotFound = () => new HttpError(404, "member_not_found", "ไม่พบสมาชิกคนนี้");
@@ -94,7 +95,7 @@ export async function remove(me: MemberDoc, memberId: string): Promise<void> {
   } else {
     await deleteMember(me.tripId, target._id);
     await removeMemberFromChecklist(me.tripId, target._id);
-    await removeMemberPersonalExpenses(me.tripId, target._id);
+    await removeFiles(await removeMemberPersonalExpenses(me.tripId, target._id));
   }
   await addActivity({ tripId: me.tripId, actorId: me._id, type: "member", refId: target._id, text: `นำ ${target.displayName} ออกจากทริป` });
 }

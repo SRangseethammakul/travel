@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { cn } from "@/lib/cn";
 import { clipboardImageFiles, MAX_PLACE_PHOTOS, pastedImageFiles, photoSlotsLeft } from "@/lib/place-photos";
 
-interface NewPlacePhotosProps {
+interface NewPhotoPickerProps {
+  /** Shown when nothing is picked yet. */
+  hint: string;
   files: File[];
   onChange: (files: File[]) => void;
   /** While the form saves / uploads. */
@@ -19,10 +21,11 @@ const hasClipboardRead = () => typeof navigator.clipboard?.read === "function";
 const tile = "relative aspect-square w-full overflow-hidden rounded-chip bg-line-soft";
 
 /**
- * Photos picked on AddPlace, before the Place exists: previews only. PlaceForm uploads
- * them one by one (B15a) after the Place is saved. Same look as `PlacePhotos`.
+ * Photos picked on an Add form, before the item exists: previews only. The form uploads
+ * them one by one after the item is saved. Same look as `PhotoGallery`.
  */
-export function NewPlacePhotos({ files, onChange, disabled = false }: NewPlacePhotosProps) {
+export function NewPhotoPicker({ files, onChange, hint, disabled = false }: NewPhotoPickerProps) {
+  const headingId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
   /** `navigator.clipboard.read` exists (Safari iOS 13.4+, Chrome; https or localhost only). False on the server. */
@@ -87,9 +90,9 @@ export function NewPlacePhotos({ files, onChange, disabled = false }: NewPlacePh
   };
 
   return (
-    <section aria-labelledby="new-place-photos" className="flex flex-col gap-2.5">
+    <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 id="new-place-photos" className="m-0 text-[15px] font-semibold">
+        <h2 id={headingId} className="m-0 text-[15px] font-semibold">
           รูปภาพ (ไม่บังคับ)
         </h2>
         <span className="text-xs text-ink-muted">
@@ -118,7 +121,7 @@ export function NewPlacePhotos({ files, onChange, disabled = false }: NewPlacePh
           ))}
         </ul>
       ) : (
-        <p className="m-0 text-[13px] text-ink-muted">เพิ่มรูปของสถานที่นี้ให้เพื่อนร่วมทริปดู รูปจะอัปโหลดตอนกดบันทึก</p>
+        <p className="m-0 text-[13px] text-ink-muted">{hint}</p>
       )}
 
       {notice ? (

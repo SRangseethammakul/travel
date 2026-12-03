@@ -2,7 +2,7 @@
  * Read functions (docs/api/API.md Part A). Components get data only through
  * lib/api; every read goes to the backend through apiFetch (docs/adr/0001).
  */
-import { localizePlacePhotos } from "./place-photos";
+import { localizeExpensePhotos, localizePlacePhotos } from "./place-photos";
 import { redirect } from "next/navigation";
 import { itemDay } from "@/lib/plan";
 import { ApiError, apiFetch, nullOn404, tripPath } from "./http";
@@ -125,17 +125,18 @@ export function scheduledPlaceIds(items: readonly PlanItem[]): Set<ID> {
 
 /** A11 GET /api/trips/:tripId/expenses — every Expense (viewers too), by date then createdAt. */
 export async function getExpenses(tripId: ID): Promise<Expense[]> {
-  return apiFetch<Expense[]>(`${tripPath(tripId)}/expenses`);
+  return (await apiFetch<Expense[]>(`${tripPath(tripId)}/expenses`)).map(localizeExpensePhotos);
 }
 
 /** A12 GET /api/trips/:tripId/expenses/:expenseId, or null. */
 export async function getExpense(tripId: ID, expenseId: ID): Promise<Expense | null> {
-  return nullOn404(apiFetch<Expense>(`${tripPath(tripId)}/expenses/${encodeURIComponent(expenseId)}`));
+  const expense = await nullOn404(apiFetch<Expense>(`${tripPath(tripId)}/expenses/${encodeURIComponent(expenseId)}`));
+  return expense && localizeExpensePhotos(expense);
 }
 
 /** B44 GET /api/trips/:tripId/personal-expenses — the Current Member's own records, by date then createdAt. */
 export async function getPersonalExpenses(tripId: ID): Promise<PersonalExpense[]> {
-  return apiFetch<PersonalExpense[]>(`${tripPath(tripId)}/personal-expenses`);
+  return (await apiFetch<PersonalExpense[]>(`${tripPath(tripId)}/personal-expenses`)).map(localizeExpensePhotos);
 }
 
 /** A13 GET /api/trips/:tripId/settlements — every Settlement (viewers too). */

@@ -135,6 +135,9 @@ export interface PlacePhoto {
   urlExpiresAt: string;
 }
 
+/** A picture kept with an Expense or Personal Expense (B31a, B47a). Same shape as a PlacePhoto. */
+export type ExpensePhoto = PlacePhoto;
+
 export interface PlaceStay {
   checkIn: string; // YYYY-MM-DD, within trip dates
   checkOut: string; // YYYY-MM-DD, after checkIn
@@ -242,6 +245,8 @@ export interface Expense {
   shares: Share[];
   slipDocId?: ID;
   note?: string;
+  /** Expense Photos, oldest first ([] when none, max 10). Separate from the Slip. */
+  photos: ExpensePhoto[];
   /** Day the expense happened (groups the Expenses list). */
   date: ISODate;
   createdBy: ID; // Member id
@@ -269,6 +274,8 @@ export interface PersonalExpense {
   method: PaymentMethod;
   cardName?: string;
   note?: string;
+  /** Expense Photos, oldest first ([] when none, max 10). */
+  photos: ExpensePhoto[];
   date: ISODate;
   createdAt: Timestamp;
   updatedAt?: Timestamp;

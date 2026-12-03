@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DeleteExpenseButton } from "@/components/expenses/DeleteExpenseButton";
+import { ExpensePhotos } from "@/components/expenses/ExpensePhotos";
 import { SlipButton } from "@/components/expenses/SlipButton";
 import { Avatar } from "@/components/ui/Avatar";
 import { BackHeader } from "@/components/ui/BackHeader";
@@ -140,6 +141,10 @@ export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[t
             </h2>
             <p className="m-0 text-sm leading-[1.55] text-ink-subtle">{expense.note}</p>
           </section>
+        ) : null}
+
+        {expense.photos.length || canEdit ? (
+          <ExpensePhotos tripId={tripId} id={expense.id} title={expense.title} photos={expense.photos} canManage={canEdit} className="rounded-card bg-surface p-4" />
         ) : null}
 
         <p className="m-0 text-center text-xs text-ink-muted">
