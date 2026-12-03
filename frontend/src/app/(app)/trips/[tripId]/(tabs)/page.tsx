@@ -25,6 +25,7 @@ import {
 import type { ChecklistItem, Member, Place, PlanItem, TransitPlanItem, Trip } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { formatCountdown, formatDateRange, formatDayMonth, formatTripLength, formatWeekdayDay, todayISO, tripDayDate, tripPhase } from "@/lib/date";
+import { countDue } from "@/lib/checklist";
 import { unreadCount } from "@/lib/expenses";
 import { memberRoleLine, transitModeLabel } from "@/lib/labels";
 import { canAddExpense, canEditPlan, canEditPlanEntry, canEditTripStructure } from "@/lib/permissions";
@@ -141,7 +142,7 @@ export default async function TripPage({ params }: PageProps<"/trips/[tripId]">)
 
         <TravelDetails trip={trip} me={me} plan={plan} places={places} spent={balances.total} base={base} />
 
-        <ChecklistCard href={`${base}/checklist`} items={checklist} meId={me.id} />
+        <ChecklistCard href={`${base}/checklist`} items={checklist} meId={me.id} today={today} />
 
         {/* Self-designed: the mockup has no entry for trip documents (SPEC open item). */}
         <Link href={`${base}/documents`} className="flex min-h-14 items-center gap-3 rounded-card bg-surface px-4 py-3 text-ink no-underline hover:bg-surface-alt hover:text-ink">
@@ -284,11 +285,12 @@ function TravelDetails({ trip, me, plan, places, spent, base }: { trip: Trip; me
 }
 
 /** Checklist summary card: group progress (bar) + my personal progress. */
-function ChecklistCard({ href, items, meId }: { href: string; items: ChecklistItem[]; meId: string }) {
+function ChecklistCard({ href, items, meId, today }: { href: string; items: ChecklistItem[]; meId: string; today: string }) {
   const group = items.filter((i) => i.scope === "group");
   const mine = items.filter((i) => i.scope === "personal" && i.ownerId === meId);
   const done = (list: ChecklistItem[]) => list.filter((i) => i.done).length;
   const groupPct = group.length ? Math.round((done(group) * 100) / group.length) : 0;
+  const due = countDue([...group, ...mine], today);
   const caption = [
     group.length ? `กลุ่ม ${done(group)}/${group.length}` : null,
     mine.length ? `ของฉัน ${done(mine)}/${mine.length}` : null,
@@ -313,6 +315,17 @@ function ChecklistCard({ href, items, meId }: { href: string; items: ChecklistIt
         >
           <span className="block h-full bg-primary" style={{ width: `${groupPct}%` }} />
         </span>
+        {due.overdue || due.today ? (
+          <span className="flex gap-1.5 text-xs font-semibold">
+            {due.overdue ? <span className="text-danger">เลยกำหนด {due.overdue}</span> : null}
+            {due.overdue && due.today ? (
+              <span aria-hidden="true" className="text-ink-muted">
+                ·
+              </span>
+            ) : null}
+            {due.today ? <span className="text-todo">วันนี้ {due.today}</span> : null}
+          </span>
+        ) : null}
       </span>
       <Icon name="chevronRight" size={18} className="text-ink-muted" />
     </Link>

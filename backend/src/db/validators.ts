@@ -439,6 +439,7 @@ export const collectionDefs: CollectionDef[] = [
           assigneeId: id,
           done: { bsonType: "bool" },
           doneBy: id,
+          dueDate: isoDate,
           fromTemplate: { bsonType: "bool" },
           createdAt: date,
         },

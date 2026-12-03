@@ -51,6 +51,7 @@ export async function create(me: MemberDoc, input: z.infer<typeof CreateChecklis
     text: input.text,
     category: input.category,
     ...(input.assigneeId ? { assigneeId: input.assigneeId } : {}),
+    ...(input.dueDate ? { dueDate: input.dueDate } : {}),
     done: false,
     fromTemplate: false,
     createdAt: new Date(),
@@ -61,21 +62,23 @@ export async function create(me: MemberDoc, input: z.infer<typeof CreateChecklis
 }
 
 /**
- * B36 — group: any Member may tick or assign, owner/editor may also edit the text;
+ * B36 — group: any Member may tick or assign, owner/editor may also edit the text and Due Date;
  * personal: only its owner (others get 404). `doneBy` is set by the server.
  */
 export async function update(me: MemberDoc, itemId: string, patch: z.infer<typeof UpdateChecklistInput>): Promise<ChecklistItemDoc> {
   const item = await loadVisible(me, itemId);
-  if (item.scope === "group" && (patch.text !== undefined || patch.category !== undefined) && !canEditGroup(me)) throw forbidden();
+  if (item.scope === "group" && (patch.text !== undefined || patch.category !== undefined || patch.dueDate !== undefined) && !canEditGroup(me)) throw forbidden();
   if (item.scope === "personal" && patch.assigneeId) throw new HttpError(400, "invalid_assignee", "รายการส่วนตัวไม่มีคนรับผิดชอบ");
   if (patch.assigneeId) await assertAssignee(me.tripId, patch.assigneeId);
 
   const $set: Partial<ChecklistItemDoc> = {};
-  const $unset: Partial<Record<"assigneeId" | "doneBy", "">> = {};
+  const $unset: Partial<Record<"assigneeId" | "doneBy" | "dueDate", "">> = {};
   if (patch.text !== undefined) $set.text = patch.text;
   if (patch.category !== undefined) $set.category = patch.category;
   if (patch.assigneeId === null) $unset.assigneeId = "";
   else if (patch.assigneeId !== undefined) $set.assigneeId = patch.assigneeId;
+  if (patch.dueDate === null) $unset.dueDate = "";
+  else if (patch.dueDate !== undefined) $set.dueDate = patch.dueDate;
   if (patch.done === true) Object.assign($set, { done: true, doneBy: me._id });
   if (patch.done === false) {
     $set.done = false;

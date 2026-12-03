@@ -309,6 +309,8 @@ export interface ChecklistItem {
   text: string;
   category: string;
   assigneeId?: ID;
+  /** No Due Date = the key is absent (never null). */
+  dueDate?: ISODate;
   done: boolean;
   doneBy?: ID;
   fromTemplate: boolean;

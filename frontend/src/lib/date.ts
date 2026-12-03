@@ -81,6 +81,12 @@ export function formatDayMonth(date: ISODate): string {
   return `${p.weekday} ${p.day} ${p.month}`;
 }
 
+/** "5 ธ.ค." — no weekday; with `withYear` "5 ม.ค. 2570". */
+export function formatDayMonthShort(date: ISODate, withYear = false): string {
+  const p = parts(date);
+  return withYear ? `${p.day} ${p.month} ${p.year}` : `${p.day} ${p.month}`;
+}
+
 /** "เสาร์ 12 ธ.ค." — Planner day title. */
 export function formatLongDayMonth(date: ISODate): string {
   const p = parts(date);

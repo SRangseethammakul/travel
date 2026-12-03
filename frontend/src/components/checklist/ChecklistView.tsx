@@ -6,10 +6,11 @@ import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
-import { addChecklistItemAction, assignChecklistItem, removeChecklistItem, toggleChecklistItem } from "@/lib/api/checklist-actions";
+import { addChecklistItemAction, assignChecklistItem, removeChecklistItem, setChecklistDueDate, toggleChecklistItem } from "@/lib/api/checklist-actions";
 import type { ChecklistScope, ColorKey, ID } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
-import { CUSTOM_CATEGORY, MAX_CHECKLIST_CATEGORY, MAX_CHECKLIST_TEXT, matchCategory } from "@/lib/checklist";
+import { CUSTOM_CATEGORY, dueDateYearError, MAX_CHECKLIST_CATEGORY, MAX_CHECKLIST_TEXT, matchCategory, type DueLabel } from "@/lib/checklist";
+import { fieldClass } from "@/components/ui/field";
 
 export interface ChecklistRow {
   id: ID;
@@ -18,6 +19,10 @@ export interface ChecklistRow {
   /** "เสร็จโดย Act" for ticked group items. */
   meta: string | null;
   assigneeId: ID | null;
+  /** YYYY-MM-DD, or null when there is no Due Date. */
+  dueDate: string | null;
+  /** Label and state computed on the server (today in Asia/Bangkok). */
+  due: DueLabel | null;
   canEdit: boolean;
   canTick: boolean;
 }
@@ -38,6 +43,13 @@ interface ChecklistViewProps {
   canAdd: boolean;
 }
 
+function dueTone(due: DueLabel | null) {
+  if (!due) return "text-ink-muted";
+  if (due.state === "overdue") return "text-danger";
+  if (due.state === "today") return "text-todo";
+  return "text-ink-muted";
+}
+
 function ErrorText({ children }: { children: string }) {
   return (
     <p role="alert" className="m-0 rounded-chip bg-danger-soft px-3 py-2 text-[13px] font-semibold text-danger-ink">
@@ -50,6 +62,7 @@ function ErrorText({ children }: { children: string }) {
 export function ChecklistView({ tripId, scope, groups, people, suggestions, canAdd }: ChecklistViewProps) {
   const inputId = useId();
   const categoryInputId = useId();
+  const dateInputId = useId();
   const isGroup = scope === "group";
   const [draft, setDraft] = useState("");
   const [category, setCategory] = useState(CUSTOM_CATEGORY);
@@ -62,6 +75,10 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
   const targetCategory = creating ? matchCategory(newCategory, categories) : pickedCategory;
   const canSubmit = Boolean(draft.trim()) && (!creating || Boolean(targetCategory));
   const [assigning, setAssigning] = useState<ChecklistRow | null>(null);
+  const [dating, setDating] = useState<ChecklistRow | null>(null);
+  const [dateDraft, setDateDraft] = useState("");
+  // Shown inside the open date sheet: the page-level error sits behind the dialog.
+  const [dateError, setDateError] = useState("");
   const [removing, setRemoving] = useState<ChecklistRow | null>(null);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
@@ -74,6 +91,28 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
       if (result?.error) setError(result.error);
       else after?.();
     });
+
+  const openDate = (it: ChecklistRow) => {
+    setDateDraft(it.dueDate ?? "");
+    setDateError("");
+    setDating(it);
+  };
+
+  const saveDate = (value: string | null) => {
+    if (!dating) return;
+    const item = dating;
+    const yearError = value === null ? null : dueDateYearError(value);
+    if (yearError) {
+      setDateError(yearError);
+      return;
+    }
+    startTransition(async () => {
+      setDateError("");
+      const result = await setChecklistDueDate(tripId, item.id, value);
+      if (result?.error) setDateError(result.error);
+      else setDating(null);
+    });
+  };
 
   const add = (text: string, cat: string = CUSTOM_CATEGORY, after?: () => void) => {
     const clean = text.trim();
@@ -93,30 +132,64 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
               <ul className="m-0 flex list-none flex-col overflow-hidden rounded-tile bg-surface p-0">
                 {g.items.map((it) => {
                   const who = it.assigneeId ? byId.get(it.assigneeId) : undefined;
+                  // No date and cannot edit: nothing to show.
+                  const dueShown = it.canEdit || it.due !== null;
                   return (
                     <li key={it.id} className="flex min-h-14 items-center gap-1 border-b border-line-soft pr-1.5 last:border-b-0">
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={it.done}
-                        disabled={!it.canTick || pending}
-                        onClick={() => run(() => toggleChecklistItem(tripId, it.id, !it.done))}
-                        className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent py-1.5 pl-3.5 text-left text-ink disabled:cursor-default"
-                      >
-                        <span
-                          aria-hidden="true"
+                      <div className="relative flex min-w-0 flex-1 flex-col">
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={it.done}
+                          disabled={!it.canTick || pending}
+                          onClick={() => run(() => toggleChecklistItem(tripId, it.id, !it.done))}
                           className={cn(
-                            "flex size-6 shrink-0 items-center justify-center rounded-lg border-2 text-surface transition-colors duration-150",
-                            it.done ? "border-primary bg-primary" : "border-disabled bg-surface",
+                            "flex w-full min-w-0 cursor-pointer border-0 bg-transparent pl-3.5 text-left text-ink disabled:cursor-default",
+                            dueShown ? "min-h-[84px] flex-col pt-1.5" : "min-h-14 items-center py-1.5",
                           )}
                         >
-                          <Icon name="check" size={14} />
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col gap-px">
-                          <span className={cn("text-[15px] font-medium", it.done ? "text-ink-muted line-through" : "text-ink")}>{it.text}</span>
-                          {it.meta ? <span className="text-xs text-ink-muted">{it.meta}</span> : null}
-                        </span>
-                      </button>
+                          <span className={cn("flex w-full min-w-0 items-center gap-3", dueShown && "flex-1")}>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "flex size-6 shrink-0 items-center justify-center rounded-lg border-2 text-surface transition-colors duration-150",
+                                it.done ? "border-primary bg-primary" : "border-disabled bg-surface",
+                              )}
+                            >
+                              <Icon name="check" size={14} />
+                            </span>
+                            <span className="flex min-w-0 flex-1 flex-col gap-px">
+                              <span className={cn("wrap-anywhere text-[15px] font-medium", it.done ? "text-ink-muted line-through" : "text-ink")}>{it.text}</span>
+                              {it.meta ? <span className="wrap-anywhere text-xs text-ink-muted">{it.meta}</span> : null}
+                            </span>
+                          </span>
+                          {dueShown ? (
+                            // Invisible copy of the date label: it reserves exactly the room the absolutely placed label needs, so a wrapped label grows the row downward.
+                            <span aria-hidden="true" className={cn("invisible block min-h-9 pl-9 text-xs font-semibold", it.canEdit ? "pb-1" : "pb-2")}>
+                              {it.due?.label ?? (it.canEdit ? "+ กำหนดวัน" : "")}
+                            </span>
+                          ) : null}
+                        </button>
+                        {dueShown ? (
+                          it.canEdit ? (
+                            <button
+                              type="button"
+                              aria-haspopup="dialog"
+                              disabled={pending}
+                              onClick={() => openDate(it)}
+                              aria-label={it.due ? `วันกำหนดของ ${it.text}: ${it.due.label} แตะเพื่อเปลี่ยน` : `กำหนดวันของ ${it.text}`}
+                              className={cn(
+                                "absolute bottom-1 left-[50px] flex min-h-8 w-fit max-w-[calc(100%-50px)] cursor-pointer items-center border-0 bg-transparent p-0 text-left text-xs font-semibold before:absolute before:-inset-x-2 before:-inset-y-1.5 before:content-[''] hover:underline disabled:cursor-wait",
+                                dueTone(it.due),
+                              )}
+                            >
+                              {it.due?.label ?? "+ กำหนดวัน"}
+                            </button>
+                          ) : (
+                            <span className={cn("pointer-events-none absolute bottom-2 left-[50px] max-w-[calc(100%-50px)] text-xs font-semibold", dueTone(it.due))}>{it.due?.label}</span>
+                          )
+                        ) : null}
+                      </div>
                       {isGroup ? (
                         <button
                           type="button"
@@ -124,7 +197,7 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
                           disabled={!it.canEdit || pending}
                           onClick={() => setAssigning(it)}
                           aria-label={`คนรับผิดชอบ: ${who?.name ?? "ยังไม่มีคนรับ"}${it.canEdit ? " แตะเพื่อเปลี่ยน" : ""}`}
-                          className="relative flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface py-0 pr-2 pl-1 text-xs font-semibold text-ink-subtle before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:border-ink-muted disabled:cursor-default disabled:hover:border-line"
+                          className="relative flex min-h-9 max-w-[120px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface py-0 pr-2 pl-1 text-xs font-semibold text-ink-subtle before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:border-ink-muted disabled:cursor-default disabled:hover:border-line"
                         >
                           {who ? (
                             <Avatar name={who.name} color={who.color} src={who.avatarUrl} size="xs" />
@@ -133,7 +206,7 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
                               ?
                             </span>
                           )}
-                          {who?.name ?? "ใครรับ?"}
+                          <span className="min-w-0 truncate">{who?.name ?? "ใครรับ?"}</span>
                         </button>
                       ) : null}
                       {it.canEdit ? (
@@ -309,6 +382,41 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
               </button>
             );
           })}
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={dating !== null}
+        onClose={() => setDating(null)}
+        caption="วันกำหนดทำ"
+        title={dating?.text ?? ""}
+        footer={
+          <div className="flex flex-col gap-2">
+            <Button block disabled={!dateDraft || pending} aria-busy={pending || undefined} onClick={() => saveDate(dateDraft)}>
+              บันทึก
+            </Button>
+            {dating?.dueDate ? (
+              <Button variant="soft" block disabled={pending} onClick={() => saveDate(null)}>
+                ล้างวันที่
+              </Button>
+            ) : null}
+            <Button variant="soft" block disabled={pending} onClick={() => setDating(null)}>
+              ยกเลิก
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-2">
+          <label htmlFor={dateInputId} className="sr-only">
+            วันที่กำหนดทำ
+          </label>
+          <input id={dateInputId} type="date" data-autofocus value={dateDraft} onChange={(e) => {
+              setDateDraft(e.target.value);
+              setDateError("");
+            }}
+            className={fieldClass}
+          />
+          {dateError ? <ErrorText>{dateError}</ErrorText> : null}
         </div>
       </BottomSheet>
 

@@ -186,8 +186,8 @@ Same storage as Place photos. Local driver URLs: `${PUBLIC_API_URL}/api/files/ex
 
 | # | Method & path | Role | Body → Response |
 | --- | --- | --- | --- |
-| B35 | `POST /api/trips/:tripId/checklist` | any (personal) / editor+ (group) | `{ scope, text, category, assigneeId? }` → `ChecklistItem` (personal: `ownerId` = Current Member) |
-| B36 | `PATCH /api/trips/:tripId/checklist/:itemId` | any for group (tick/assign); owner of the item for personal | `{ done?, assigneeId?, text? }` → `ChecklistItem` (`doneBy` set by the server); empty body → `400`; `assigneeId` must be an `active` Member |
+| B35 | `POST /api/trips/:tripId/checklist` | any (personal) / editor+ (group) | `{ scope, text, category, assigneeId?, dueDate? }` → `ChecklistItem` (personal: `ownerId` = Current Member). `dueDate` = `YYYY-MM-DD` that must be a real date; `null`, `""` or a time → `400`; group + `dueDate` needs editor+ (as for the whole request) |
+| B36 | `PATCH /api/trips/:tripId/checklist/:itemId` | any for group (tick/assign); editor+ for `text` / `category` / `dueDate`; owner of the item for personal (any role may set `dueDate`) | `{ done?, assigneeId?, text?, dueDate? }` → `ChecklistItem` (`doneBy` set by the server); empty body → `400`; `assigneeId` must be an `active` Member; `dueDate`: a real `YYYY-MM-DD` sets it, `null` clears it (key removed from the document and response), omitted leaves it. A viewer sending `dueDate` on a group item gets `403` for the whole request (nothing is changed, even `done`). `dueDate` + `done` together by editor+ writes one Activity with the done text |
 | B37 | `DELETE /api/trips/:tripId/checklist/:itemId` | editor+ for group; owner of the item for personal | → `204` |
 | B38 | `GET /api/checklist/suggestions?scope=` | signed in | → `{ text, category }[]` (static list) |
 

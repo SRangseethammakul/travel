@@ -102,6 +102,16 @@ _Avoid_: Leg alone, stop, route
 A **Place** that has no **Plan Item** yet ("ยังไม่จัดวัน").
 _Avoid_: Backlog, unplanned
 
+### Preparation
+
+**Checklist Item**:
+One thing to do or bring for a Trip. A group item is visible to every **Member** and may have one Member responsible for it; a personal item is visible only to the Member who owns it.
+_Avoid_: Task, todo, checklist (for a single item)
+
+**Due Date**:
+The day a **Checklist Item** should be done by. It is optional and belongs to a single item, group or personal, never to a category or the whole list. It is a fixed calendar day with no time, and does not move when the Trip's dates change. It may fall before, during or after the Trip. An item not done by the end of that day is overdue.
+_Avoid_: Deadline, reminder, expiry
+
 ## Example dialogue
 
 > **Dev:** On the Settle Up screen, who is "คุณ"?
