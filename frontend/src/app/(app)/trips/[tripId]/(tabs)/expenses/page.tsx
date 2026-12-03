@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { TabPageHeader } from "@/components/trip/TabPageHeader";
+import { PhotoCount } from "@/components/expenses/PhotoCount";
 import { TransferStrip } from "@/components/expenses/TransferStrip";
 import { Fab } from "@/components/ui/Fab";
 import { Icon } from "@/components/ui/Icon";
@@ -146,6 +147,7 @@ export default async function ExpensesPage({ params, searchParams }: PageProps<"
                         <span className="text-[13px] text-ink-muted">
                           <span className="sr-only">{style.label} · </span>
                           {names.get(e.payerId)} จ่าย · หาร {e.shares.length} คน
+                          <PhotoCount count={e.photos.length} />
                         </span>
                       </span>
                       <span className="flex shrink-0 flex-col items-end gap-0.5">
@@ -283,6 +285,7 @@ function PersonalRow({ record, href }: { record: PersonalExpense; href: string }
             <span className="sr-only">{style.label} · </span>
             {paymentMethodLabel[record.method]}
             {record.cardName ? ` · ${record.cardName}` : ""}
+            <PhotoCount count={record.photos.length} />
           </span>
         </span>
         <Money value={record.amount} className="shrink-0 text-base font-semibold" />

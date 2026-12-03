@@ -64,6 +64,10 @@ _Avoid_: Debt, settlement
 One file that proves money was paid — a transfer slip or a shop receipt. An **Expense** (any payment method) or a **Settlement** may have at most one Slip. It is evidence only and never changes any amount.
 _Avoid_: Receipt, proof, attachment
 
+**Expense Photo**:
+A picture kept with an **Expense** or a **Personal Expense** to remember what was bought or what happened, e.g. the items from a shopping run. Unlike a **Slip**, it proves nothing and nobody checks it; an Expense can have several.
+_Avoid_: Slip, attachment, receipt
+
 ### Places and plans
 
 **Place**:

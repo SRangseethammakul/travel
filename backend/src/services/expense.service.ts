@@ -5,12 +5,13 @@ import { formatBaht } from "../domain/format.js";
 import { split, SplitError, type ShareInput } from "../domain/money/index.js";
 import { HttpError } from "../errors.js";
 import { addActivity } from "../models/activity.model.js";
-import { deleteExpense, findExpense, findExpenses, insertExpense, replaceExpense } from "../models/expense.model.js";
+import { deleteExpense, findExpense, findExpenses, insertExpense, updateExpense } from "../models/expense.model.js";
 import { listTripMembers } from "../models/member.model.js";
 import { unlinkExpenseFromPlaces } from "../models/place.model.js";
 import { unlinkExpense } from "../models/plan.model.js";
 import { documentsExist } from "../models/reference.model.js";
 import type { ExpenseDoc, MemberDoc } from "../schemas/models.js";
+import { removeFiles } from "../storage/files.js";
 import type { ExpenseCreateBody, ExpenseUpdateBody } from "../schemas/money.js";
 
 const bad = (code: string, message: string) => new HttpError(400, code, message);
@@ -57,10 +58,12 @@ function toDoc(f: ExpenseFields, shares: ExpenseDoc["shares"]) {
     splitMode: f.splitMode,
     shares,
     ...(f.slipDocId ? { slipDocId: f.slipDocId } : {}),
-    ...(f.note ? { note: f.note } : {}),
+    ...(f.note?.trim() ? { note: f.note } : {}), // blank = no note
     date: f.date,
   };
 }
+
+const OPTIONAL_FIELDS = ["cardLast4", "cardName", "slipDocId", "note"] as const;
 
 async function existingExpense(tripId: string, expenseId: string): Promise<ExpenseDoc> {
   const expense = await findExpense(tripId, expenseId);
@@ -113,15 +116,9 @@ export async function patch(me: MemberDoc, expenseId: string, parseBody: () => z
     date: body.date ?? existing.date,
   };
   const shares = await resolveFields(me.tripId, fields, [existing.payerId, ...existing.shares.map((s) => s.memberId)]);
-  const expense = await replaceExpense({
-    _id: existing._id,
-    tripId: existing.tripId,
-    ...toDoc(fields, shares),
-    createdBy: existing.createdBy,
-    createdAt: existing.createdAt,
-    updatedBy: me._id,
-    updatedAt: new Date(),
-  });
+  // $set / $unset never touch `photos`; an upload or delete between the read above and this write survives.
+  const set = { ...toDoc(fields, shares), updatedBy: me._id, updatedAt: new Date() };
+  const expense = await updateExpense(me.tripId, existing._id, set, OPTIONAL_FIELDS.filter((k) => !(k in set)));
   if (!expense) throw expenseNotFound();
   await addActivity({ tripId: me.tripId, actorId: me._id, type: "expense", refId: expense._id, text: `แก้ไขค่าใช้จ่าย ${label(expense)}` });
   return expense;
@@ -131,7 +128,9 @@ export async function patch(me: MemberDoc, expenseId: string, parseBody: () => z
 export async function remove(me: MemberDoc, expenseId: string): Promise<void> {
   const existing = await existingExpense(me.tripId, expenseId);
   assertOwnerOrCreator(me, existing.createdBy, "คุณแก้หรือลบได้เฉพาะรายการที่ตัวเองเพิ่ม");
-  if (!(await deleteExpense(me.tripId, existing._id))) throw expenseNotFound();
+  const deleted = await deleteExpense(me.tripId, existing._id);
+  if (!deleted) throw expenseNotFound();
+  await removeFiles((deleted.photos ?? []).map((p) => p.fileKey)); // the photos of the document actually deleted
   await unlinkExpense(me.tripId, existing._id);
   await unlinkExpenseFromPlaces(me.tripId, existing._id);
   await addActivity({ tripId: me.tripId, actorId: me._id, type: "expense", refId: null, text: `ลบค่าใช้จ่าย ${label(existing)}` });

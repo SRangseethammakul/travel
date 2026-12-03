@@ -119,6 +119,12 @@ export const PlacePhotoDoc = z.strictObject({
 /** At most this many photos on one Place. */
 export const MAX_PLACE_PHOTOS = 10;
 
+/** A photo kept with an Expense or Personal Expense: same shape as a Place photo. */
+export const ExpensePhotoDoc = PlacePhotoDoc;
+
+/** At most this many photos on one Expense / Personal Expense. */
+export const MAX_EXPENSE_PHOTOS = 10;
+
 export const PlaceDoc = z.strictObject({
   _id: Id,
   tripId: Id,
@@ -215,6 +221,8 @@ export const ExpenseDoc = z.strictObject({
   slipDocId: Id.optional(),
   note: text(2000).optional(),
   date: IsoDate,
+  /** Absent on Expenses made before photos existed — read as []. */
+  photos: z.array(ExpensePhotoDoc).max(MAX_EXPENSE_PHOTOS).optional(),
   createdBy: Id,
   createdAt: z.date(),
   updatedBy: Id.optional(),
@@ -238,6 +246,8 @@ export const PersonalExpenseDoc = z.strictObject({
   cardName: z.string().min(1).max(30).optional(),
   note: text(2000).optional(),
   date: IsoDate,
+  /** Absent on records made before photos existed — read as []. */
+  photos: z.array(ExpensePhotoDoc).max(MAX_EXPENSE_PHOTOS).optional(),
   createdAt: z.date(),
   updatedAt: z.date().optional(),
 });
@@ -299,6 +309,7 @@ export type Role = z.infer<typeof Role>;
 export type InviteDoc = z.infer<typeof InviteDoc>;
 export type DocumentDoc = z.infer<typeof DocumentDoc>;
 export type PlacePhotoDoc = z.infer<typeof PlacePhotoDoc>;
+export type ExpensePhotoDoc = z.infer<typeof ExpensePhotoDoc>;
 export type PlaceDoc = z.infer<typeof PlaceDoc>;
 export type TagDoc = z.infer<typeof TagDoc>;
 export type PlanItemDoc = z.infer<typeof PlanItemDoc>;

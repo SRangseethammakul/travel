@@ -19,6 +19,7 @@ export function expenseFormInitial(
       participantIds: opts.members.map((m) => m.id),
       amounts: {},
       weights: {},
+      note: "",
       slipName: null,
     };
   }
@@ -34,6 +35,7 @@ export function expenseFormInitial(
     participantIds: expense.shares.map((s) => s.memberId),
     amounts: expense.splitMode === "amount" ? Object.fromEntries(expense.shares.map((s) => [s.memberId, s.amount])) : {},
     weights: Object.fromEntries(expense.shares.filter((s) => s.weight).map((s) => [s.memberId, s.weight!])),
+    note: expense.note ?? "",
     slipName: opts.slipName ?? null,
   };
 }

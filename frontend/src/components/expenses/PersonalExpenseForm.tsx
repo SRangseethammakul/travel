@@ -1,12 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { NewPhotoPicker } from "@/components/photos/NewPhotoPicker";
 import { Button } from "@/components/ui/Button";
 import { CardNameField } from "./CardNameField";
 import { Chip } from "@/components/ui/Chip";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { fieldClass, fieldLabelClass, textareaClass } from "@/components/ui/field";
-import { savePersonalExpense } from "@/lib/api/personal-expense-actions";
+import { flashPhotoFailures, uploadPersonalExpensePhotoAction } from "@/lib/api/expense-photo-actions";
+import { createPersonalExpense, savePersonalExpense } from "@/lib/api/personal-expense-actions";
 import type { ID, PaymentMethod } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { PAYMENT_METHODS } from "@/lib/expense-draft";
@@ -18,6 +21,7 @@ import {
   PERSONAL_EXPENSE_CATEGORIES,
   type PersonalExpenseDraft,
 } from "@/lib/personal-expense-form";
+import { uploadPickedPhotos } from "@/utils/upload-photos";
 
 const methodIcon: Record<PaymentMethod, IconName> = { cash: "cash", promptpay: "transfer", card: "card", wallet: "wallet" };
 
@@ -47,6 +51,11 @@ export function PersonalExpenseForm({ tripId, id, trip, initial, usedCardNames =
   const [method, setMethod] = useState(initial.method);
   const [cardName, setCardName] = useState(initial.cardName ?? "");
   const [note, setNote] = useState(initial.note);
+  // New record only: photos picked before it exists, uploaded after it is saved.
+  const [photos, setPhotos] = useState<File[]>([]);
+  /** "2/5" while the picked photos upload after the save. */
+  const [photoProgress, setPhotoProgress] = useState("");
+  const router = useRouter();
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -58,8 +67,22 @@ export function PersonalExpenseForm({ tripId, id, trip, initial, usedCardNames =
     e.preventDefault();
     if (!canSave) return;
     setError("");
+    const draft = { title, category, amount, method, cardName: method === "card" ? cardName : "", date, note };
     startTransition(async () => {
-      const result = await savePersonalExpense(tripId, id, { title, category, amount, method, cardName: method === "card" ? cardName : "", date, note });
+      if (!id && photos.length) {
+        // B45, then B47a per photo. The record stays saved when a photo fails: open it, where photos can be added again.
+        const created = await createPersonalExpense(tripId, draft);
+        if ("error" in created) {
+          setError(created.error);
+          return;
+        }
+        const failed = await uploadPickedPhotos(photos, (f) => uploadPersonalExpensePhotoAction(tripId, created.id, f), setPhotoProgress);
+        const base = `/trips/${encodeURIComponent(tripId)}/expenses`;
+        if (failed) await flashPhotoFailures(failed);
+        router.push(failed ? `${base}/personal/${encodeURIComponent(created.id)}` : `${base}?view=personal`);
+        return;
+      }
+      const result = await savePersonalExpense(tripId, id, draft);
       if (result?.error) setError(result.error);
     });
   };
@@ -177,6 +200,8 @@ export function PersonalExpenseForm({ tripId, id, trip, initial, usedCardNames =
           />
         </div>
 
+        {id ? null : <NewPhotoPicker files={photos} onChange={setPhotos} disabled={pending} hint="เพิ่มรูปของที่ซื้อไว้เป็นความจำ เห็นแค่คุณคนเดียว รูปจะอัปโหลดตอนกดบันทึก" />}
+
         {children}
       </div>
 
@@ -187,7 +212,7 @@ export function PersonalExpenseForm({ tripId, id, trip, initial, usedCardNames =
           </p>
         ) : null}
         <Button type="submit" size="lg" block disabled={!canSave} aria-busy={pending || undefined} className="h-[54px]">
-          {pending ? "กำลังบันทึก…" : hint ? `บันทึก · ${hint}` : "บันทึก"}
+          {pending ? (photoProgress ? `กำลังอัปโหลดรูป ${photoProgress}…` : "กำลังบันทึก…") : hint ? `บันทึก · ${hint}` : "บันทึก"}
         </Button>
       </footer>
     </form>

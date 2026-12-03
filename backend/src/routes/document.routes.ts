@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { getDocument, getDocumentUrl, getDocuments, removeDocument, serveSignedFile, uploadDocument } from "../controllers/document.controller.js";
+import { serveExpensePhoto, servePersonalExpensePhoto } from "../controllers/expense-photo.controller.js";
 import { servePlacePhoto } from "../controllers/place-photo.controller.js";
 import { userLimiter } from "./rate-limit.js";
 import { singleFile } from "./upload.js";
@@ -18,4 +19,6 @@ documentRoutes.delete("/:docId", removeDocument);
 /** Mounted at /api/files — signed URLs only, no session needed. */
 export const fileRoutes = Router();
 fileRoutes.get("/places/:placeId/photos/:photoId", servePlacePhoto);
+fileRoutes.get("/expenses/:id/photos/:photoId", serveExpensePhoto);
+fileRoutes.get("/personal-expenses/:id/photos/:photoId", servePersonalExpensePhoto);
 fileRoutes.get("/:docId", serveSignedFile);

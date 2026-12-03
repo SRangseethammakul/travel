@@ -316,6 +316,7 @@ type Hop = { mode: 'walk' | 'train' | 'bus' | 'taxi' | 'car'; minutes?: int; not
   slipDocId?: string;          // REFERENCE documents._id
   note?: string;
   date: string;                // YYYY-MM-DD
+  photos?: ExpensePhoto[];     // EMBEDDED, max 10, oldest first; absent on older Expenses = []. Same shape as Place photos; fileKey `${tripId}/expenses/${expenseId}/${photoId}`
   createdBy: string;           // Member id
   createdAt: Date;
   updatedBy?: string;
@@ -325,6 +326,7 @@ type Hop = { mode: 'walk' | 'train' | 'bus' | 'taxi' | 'car'; minutes?: int; not
 
 - **Shares embedded**: bounded by the trip's Member count (validator: 1–50), always read and written with the Expense, and the invariant "Shares sum exactly to `amount`" is only safe if both are written in the same single-document update.
   - `$jsonSchema` cannot check a sum; the app enforces it (`src/domain/money/split`) and returns 400. `Share.amount` is always stored (resolved by the server for `equal` / `shares`).
+- **`photos` are embedded** like Place photos: max 10 (validator + atomic conditional `$push` on `photos.9` not existing), read with the Expense, never queried alone. B30 is a full replace, so the service copies `photos` into the replacement. Separate from the Slip.
 - **Payer / share Members referenced by `memberId`**, never by `userId` or name — so a Claim never touches Expenses.
 - Size: 0–500 per trip, ≤ ~2 KB each (≈ 1 MB per trip at the extreme).
 
@@ -408,6 +410,7 @@ A **Personal Expense** (CONTEXT.md): money one Member spent only for themself. P
   method: 'cash' | 'promptpay' | 'card' | 'wallet';
   note?: string;
   date: string;                // YYYY-MM-DD, inside the trip (checked in app)
+  photos?: ExpensePhoto[];     // EMBEDDED, max 10; fileKey `${tripId}/personal-expenses/${id}/${photoId}`. Never signed for anyone but ownerId
   createdAt: Date;
   updatedAt?: Date;
 }
@@ -682,6 +685,7 @@ const hop = {
       properties: { memberId: id, amount: money, weight: { bsonType: 'int', minimum: 1, maximum: 1000 } },
     } },
     slipDocId: id, note: text(2000), date: isoDate,
+    photos: photos,   // same array schema as places.photos (max 10)
     createdBy: id, createdAt: { bsonType: 'date' },
     updatedBy: id, updatedAt: { bsonType: 'date' },
   },
@@ -757,6 +761,7 @@ App-only rules (400): Σ `shares.amount` = `amount`; `memberId`s unique and all 
     baseAmount: positiveMoney,
     method: { enum: ['cash', 'promptpay', 'card', 'wallet'] },
     note: text(2000), date: isoDate,
+    photos: photos,   // same array schema as places.photos (max 10)
     createdAt: { bsonType: 'date' }, updatedAt: { bsonType: 'date' },
   },
 } }
@@ -828,7 +833,7 @@ Race: an Expense can be added for this Member between step 2 and step 3/4. Accep
 1. Owner only.
 2. `trips.deleteOne({ _id: tripId })` first — from now on every endpoint returns 404 because the trip lookup fails.
 3. `deleteMany({ tripId })` on `members`, `invites`, `places`, `planItems`, `expenses`, `settlements`, `personalExpenses`, `checklistItems`, `activities`, `documents` (each uses its `tripId`-leading index).
-4. Delete the files of the removed `documents` and the `photos` embedded in the removed `places` from object storage (collect the `fileKey`s before step 3).
+4. Delete the files of the removed `documents` and the `photos` embedded in the removed `places`, `expenses` and `personalExpenses` from object storage (collect the `fileKey`s before step 3).
 
 `tags` are owned by Users and are **not** deleted. No transaction (could be large); every step is idempotent, so a crash is fixed by re-running, and a periodic "orphans whose `tripId` has no trip" sweep is a safety net.
 
@@ -837,7 +842,8 @@ Race: an Expense can be added for this Member between step 2 and step 3/4. Accep
 | Delete | Also do |
 | --- | --- |
 | Place (B17) | 409 if any Transit has `fromPlaceId`/`toPlaceId` = it (API.md); else `planItems.deleteMany({ tripId, kind: 'place', placeId })`, then delete its `photos` files from object storage |
-| Expense (B31) | `planItems.updateMany({ tripId, expenseId }, { $unset: { expenseId: '' } })` |
+| Expense (B31) | `planItems.updateMany({ tripId, expenseId }, { $unset: { expenseId: '' } })`, then delete its `photos` files from object storage |
+| Personal Expense (B47) / hard-removed Member (B6) | delete the `photos` files of the removed records from object storage |
 | Document (B14) | `planItems.updateMany({ tripId, docIds: docId }, { $pull: { docIds: docId } })`; slip in use by an Expense/Settlement → proposed 409 (open question); then delete the file |
 
 ## 6. Balance computation

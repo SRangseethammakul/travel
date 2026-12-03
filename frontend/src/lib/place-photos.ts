@@ -9,15 +9,19 @@ const ERROR_TEXT: Record<string, string> = {
   unsupported_file_type: "ไฟล์นี้ไม่รองรับ ใช้ได้เฉพาะรูป JPEG, PNG, WebP หรือ HEIC",
   file_required: "ไม่พบไฟล์ที่เลือก ลองเลือกรูปใหม่",
   file_too_large: "รูปใหญ่เกิน 10 MB ลองเลือกรูปที่เล็กกว่านี้",
-  photo_limit: "สถานที่นี้มีรูปครบ 10 รูปแล้ว",
-  forbidden: "คุณไม่มีสิทธิ์เพิ่มหรือลบรูปของสถานที่นี้",
+  photo_limit: "{noun}มีรูปครบ 10 รูปแล้ว",
+  forbidden: "คุณไม่มีสิทธิ์เพิ่มหรือลบรูปของ{noun}",
   rate_limited: "อัปโหลดไฟล์บ่อยเกินไป ลองใหม่อีกครั้งในอีกสักครู่ (ไม่เกิน 15 นาที)",
   backend_unreachable: "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่",
 };
 
-/** Thai text for a backend error code; falls back to the backend's own message. */
-export function photoErrorMessage(code: string, fallback?: string): string {
-  return ERROR_TEXT[code] ?? fallback ?? "อัปโหลดรูปไม่สำเร็จ กรุณาลองใหม่";
+/**
+ * Thai text for a backend error code; falls back to the backend's own message.
+ * `noun` is what owns the photos ("สถานที่นี้", "รายการนี้").
+ */
+export function photoErrorMessage(code: string, fallback?: string, noun = "สถานที่นี้"): string {
+  const text = ERROR_TEXT[code];
+  return text ? text.replace("{noun}", noun) : (fallback ?? "อัปโหลดรูปไม่สำเร็จ กรุณาลองใหม่");
 }
 
 /** How many more photos the Place can take, counting uploads already in flight. */

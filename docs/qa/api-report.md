@@ -139,3 +139,24 @@ Tests: `backend/src/qa/admin.qa.test.ts` (80 tests, 77 pass, 3 fail on purpose).
 3. **Test environment:** `createApp` skips request logging unless `recordRequests: true` or `NODE_ENV != test`. Documented in code, not in API.md or schema.md.
 
 **Not covered:** live :4000 stack beyond one 401 curl (admin ids there are unknown to this pass; per instructions the server was not touched); load/race on the real 1,000-row cap while writing; real-time rate-limiter 429s (the test is best-effort and returns early if the limiter does not trip).
+
+---
+
+## Expense Photos and group Expense `note` (B31a, B31b, B47a, B47b; photos on A11, A12, B29, B30, B44-B46)
+
+Scope: backend working tree on 2026-11-30 (uncommitted). Tests: `backend/src/qa/expense-photos.qa.test.ts` (27), `personal-expense-photos.qa.test.ts` (18), `personal-expense-photos.cleanup.qa.test.ts` (5), `expense-photos.race.qa.test.ts` (1). 51 tests: 50 pass, 1 fails (BUG-1). The upload limiter is 30 per User per test file, so the suites are split across files.
+
+Covered and passing: 401 / 404 for non-Member, pending and removed Members; editor-who-did-not-create-it and viewer 403 (group); owner on any Expense; Personal Expense photos are 404 `personal_expense_not_found` for every other Member and identical to an unknown id; file type read from the bytes (JPEG named .pdf accepted, PDF named .jpg, GIF, SVG, empty rejected; PNG / WebP / HEIC accepted); missing file / wrong field / two files 400; exactly MAX_UPLOAD_BYTES accepted, +1 byte 413; cap of 10 incl. 3 concurrent uploads at 9 (both kinds); photos oldest first, `[]` and absent-field documents read as `[]`; PATCH keeps photos (title, amount + shares, method, `slipDocId: null`), `photos` in a POST / PATCH body cannot plant or clear photos; `note` round-trips, `note: null` removes the key, 2000 chars OK, 2001 chars 400; Slip untouched; signed URLs (missing / tampered / future-dated exp / swapped photo / swapped kind / Place and Document signatures all 403, expired 403, deleted photo or Expense 404); no Activity, balances and summary unchanged; files removed on photo delete, Expense delete, Personal Expense delete, hard Member removal (B6) and Trip delete (B3).
+
+### BUG-1: upload racing with DELETE of the Expense leaves an orphan photo file — FIXED
+- **Fixed (backend):** `deleteExpense` uses `findOneAndDelete` and `expense.service.remove` removes the files of the document actually deleted (as `deletePersonalExpense` does). `expense-photos.race.qa.test.ts` passed 10 of 10 runs. Also fixed: PATCH of a group Expense now uses `$set` / `$unset` and never writes `photos`, so it cannot drop or resurrect a photo changed concurrently (`routes/expense-patch-note.test.ts`).
+- Severity: low (storage leak, the file is unreachable: no URL can be signed for it)
+- Endpoint: `POST /api/trips/:tripId/expenses/:expenseId/photos` as owner or creator, at the same time as `DELETE /api/trips/:tripId/expenses/:expenseId`
+- Expected: API.md B31 / "Expense photos": deleting an Expense deletes its photo files.
+- Actual: both calls can answer success (`201` upload, `204` delete). `expense.service.remove` deletes the document and removes the file keys it read before the upload's `$push`, so the new file stays on disk with no document. The same shape exists for Personal Expenses (B47) and was not tested separately.
+- Test: `backend/src/qa/expense-photos.race.qa.test.ts` ("when both succeed, the uploaded photo's file is not left orphaned on disk"). Timing dependent (the interleaving happens in roughly 1 of 10 tries; the test loops 24 times), failed 2 of 3 runs here. Passes vacuously if the interleaving never occurs.
+
+### Spec questions (Expense Photos)
+1. **RESOLVED (blank = absent for both kinds, whitespace-only included, on create and PATCH; stated in API.md).** `note: ""` on PATCH: group Expense (B30) treats it as "remove the note" (key absent), Personal Expense (B46) stores and returns `note: ""`. API.md only defines `null`. Decide one rule (suggest: blank = absent for both, like `cardName`). Whitespace-only notes (`"   "`) are stored untrimmed on both.
+2. A soft-removed Member (still named by an Expense or Settlement, B6) keeps their Personal Expenses and photo files; API.md says only "hard delete" removes them. The Member cannot read them, but the files stay until the Trip is deleted. Intended?
+3. A signed photo URL stays valid for ~15 minutes after the Member who got it is removed, and a Personal Expense photo URL is usable by anyone who holds it (by design for the local driver and S3 presigned links). Confirm this is accepted.

@@ -33,6 +33,22 @@ export async function saveExpense(
 }
 
 /**
+ * AddExpense with photos picked: create the Expense (B29) but do not navigate, so the form can
+ * upload the photos (B31a) one by one and then open the list. Returns the new Expense id.
+ */
+export async function createExpense(
+  tripId: ID,
+  draft: ExpenseDraft,
+  slipForm?: FormData | null,
+): Promise<{ error: string } | { expenseId: ID }> {
+  const r = await writeExpense(tripId, null, draft, slipForm);
+  if ("error" in r) return r;
+  revalidateTripPages();
+  await flash("บันทึกค่าใช้จ่ายแล้ว");
+  return { expenseId: r.expense.id };
+}
+
+/**
  * AddExpense opened from AddTransit ("บันทึกเป็นค่าใช้จ่ายด้วย"): create the
  * Expense (B29), then link it to the Transit card (B26 `expenseId`).
  */

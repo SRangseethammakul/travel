@@ -1,7 +1,7 @@
 /**
  * Place photo helpers for pages. A plain server module (not `'use server'`).
  */
-import type { Place } from "./types";
+import type { Place, PlacePhoto } from "./types";
 
 /**
  * With the local storage driver the backend returns `${PUBLIC_API_URL}/api/files/…`.
@@ -22,4 +22,9 @@ export function localizePhotoUrl(url: string): string {
 export function localizePlacePhotos(place: Place): Place {
   const photos = place.photos ?? [];
   return { ...place, photos: photos.map((p) => ({ ...p, url: localizePhotoUrl(p.url) })) };
+}
+
+/** Expenses and Personal Expenses: every photo `url` made loadable from the browser. */
+export function localizeExpensePhotos<T extends { photos?: PlacePhoto[] }>(item: T): T & { photos: PlacePhoto[] } {
+  return { ...item, photos: (item.photos ?? []).map((p) => ({ ...p, url: localizePhotoUrl(p.url) })) };
 }

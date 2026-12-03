@@ -8,16 +8,15 @@ import { Icon } from "@/components/ui/Icon";
 import { placeTypeStyle } from "@/components/ui/colors";
 import { addPillClass, fieldClass, fieldLabelClass, pillClass, textareaClass } from "@/components/ui/field";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { NewPhotoPicker } from "@/components/photos/NewPhotoPicker";
 import { uploadPlacePhotoAction } from "@/lib/api/place-photo-actions";
 import { createPlace, deletePlaceAction, savePlace, updatePlaceAction } from "@/lib/api/plan-actions";
 import type { ID, Place, PlaceType } from "@/lib/api/types";
 import { formatMoney } from "@/lib/money/format";
 import { formatBahtInput, satangToInput } from "@/lib/money/input";
 import { cn } from "@/lib/cn";
-import { prepareImage } from "@/lib/image-resize";
-import { MAX_PHOTO_BYTES } from "@/lib/place-photos";
+import { uploadPickedPhotos } from "@/utils/upload-photos";
 import { stayExpenseSplitText } from "@/lib/stay-expense";
-import { NewPlacePhotos } from "./NewPlacePhotos";
 import { checkPlaceDraft, cleanLabel, cleanTagName, DEFAULT_CHECK_IN_TIME, DEFAULT_CHECK_OUT_TIME, defaultStayDates, isMapUrl, isNewTagName, MAX_PLACE_NAME, MAX_TAGS, PLACE_TYPES, stayExpenseSync, stayNights, stayPriceForNights, tagSuggestions, type LinkedStayExpense, type PlaceDraft } from "@/lib/place-form";
 
 export interface FormTag {
@@ -256,22 +255,7 @@ export function PlaceForm({ tripId, userId, cities, areasByCity, legHints, defau
       setError(created.error);
       return;
     }
-    let failed = 0;
-    for (const [i, photo] of photos.entries()) {
-      setPhotoProgress(`${i + 1}/${photos.length}`);
-      try {
-        const file = await prepareImage(photo);
-        if (file.size > MAX_PHOTO_BYTES) {
-          failed++;
-          continue;
-        }
-        const form = new FormData();
-        form.append("file", file, file.name);
-        if (await uploadPlacePhotoAction(tripId, created.placeId, form)) failed++;
-      } catch {
-        failed++;
-      }
-    }
+    const failed = await uploadPickedPhotos(photos, (form) => uploadPlacePhotoAction(tripId, created.placeId, form), setPhotoProgress);
     router.push(failed ? `/trips/${encodeURIComponent(tripId)}/places/${encodeURIComponent(created.placeId)}/edit?photoFailed=${failed}` : created.next);
   };
 
@@ -598,7 +582,7 @@ export function PlaceForm({ tripId, userId, cities, areasByCity, legHints, defau
           <textarea id={`${ids}-note`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={textareaClass} />
         </div>
 
-        {editing ? null : <NewPlacePhotos files={photos} onChange={setPhotos} disabled={pending} />}
+        {editing ? null : <NewPhotoPicker files={photos} onChange={setPhotos} disabled={pending} hint="เพิ่มรูปของสถานที่นี้ให้เพื่อนร่วมทริปดู รูปจะอัปโหลดตอนกดบันทึก" />}
 
         {editing ? (
           <button

@@ -9,7 +9,7 @@ import { MapButton } from "@/components/ui/MapButton";
 import { Segmented } from "@/components/ui/Segmented";
 import { Switch } from "@/components/ui/Switch";
 import { placeTypeStyle } from "@/components/ui/colors";
-import { PlacePhotoImg } from "./PlacePhotoImg";
+import { PlacePhotoImg } from "@/components/photos/PlacePhotoImg";
 import type { ID } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { formatDayMonth } from "@/lib/date";

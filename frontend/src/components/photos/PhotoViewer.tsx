@@ -9,7 +9,7 @@ import { PlacePhotoImg } from "./PlacePhotoImg";
 interface PhotoViewerProps {
   photos: PlacePhoto[];
   index: number;
-  placeName: string;
+  subject: string;
   onIndexChange: (index: number) => void;
   onClose: () => void;
   /** Present when the current Member may delete this photo. */
@@ -23,7 +23,7 @@ const round = "inline-flex size-11 shrink-0 cursor-pointer items-center justify-
  * track, so a swipe works with the browser's own touch handling. Prev / next
  * buttons and arrow keys scroll the same track. Mounted only while open.
  */
-export function PhotoViewer({ photos, index, placeName, onIndexChange, onClose, onDelete }: PhotoViewerProps) {
+export function PhotoViewer({ photos, index, subject, onIndexChange, onClose, onDelete }: PhotoViewerProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ export function PhotoViewer({ photos, index, placeName, onIndexChange, onClose, 
     >
       <div className="flex items-center justify-between gap-2 px-3 pt-[max(12px,env(safe-area-inset-top))] pb-2">
         <h2 id={titleId} className="m-0 min-w-0 truncate text-sm font-semibold">
-          <span className="sr-only">รูปของ {placeName} </span>
+          <span className="sr-only">รูปของ {subject} </span>
           {index + 1} / {photos.length}
         </h2>
         <div className="flex items-center gap-2">
@@ -95,7 +95,7 @@ export function PhotoViewer({ photos, index, placeName, onIndexChange, onClose, 
             <div key={p.id} className="flex h-full w-full shrink-0 snap-center snap-always items-center justify-center px-1 pb-[max(12px,env(safe-area-inset-bottom))]">
               <PlacePhotoImg
                 photo={p}
-                alt={`รูปที่ ${i + 1} ของ ${placeName}`}
+                alt={`รูปที่ ${i + 1} ของ ${subject}`}
                 brokenLabel="เปิดรูปนี้ไม่ได้ในเบราว์เซอร์นี้"
                 className="size-full object-contain"
               />

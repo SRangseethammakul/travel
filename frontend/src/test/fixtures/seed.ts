@@ -118,6 +118,7 @@ function equalExpense(tripId: string, e: ExpenseSeed): Expense {
     splitMode: "equal",
     shares: split.shares,
     ...(e.note ? { note: e.note } : {}),
+    photos: [],
     date: e.date,
     createdBy: payerId,
     createdAt: e.createdAt,
