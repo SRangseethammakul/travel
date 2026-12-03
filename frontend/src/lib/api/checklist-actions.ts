@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { CUSTOM_CATEGORY, MAX_CHECKLIST_CATEGORY, MAX_CHECKLIST_TEXT } from "@/lib/checklist";
+import { CUSTOM_CATEGORY, dueDateYearError, MAX_CHECKLIST_CATEGORY, MAX_CHECKLIST_TEXT } from "@/lib/checklist";
 import type { ActionResult } from "./expense-actions";
 import { actionError, apiFetch, tripPath } from "./http";
 import type { ChecklistItem, ChecklistScope, ID } from "./types";
@@ -29,6 +29,16 @@ export async function toggleChecklistItem(tripId: ID, itemId: ID, done: boolean)
 /** B36 `{ assigneeId }` — null unassigns. */
 export async function assignChecklistItem(tripId: ID, itemId: ID, assigneeId: ID | null): Promise<ActionResult> {
   return write(tripId, () => apiFetch<ChecklistItem>(itemPath(tripId, itemId), { method: "PATCH", json: { assigneeId: assigneeId || null } }));
+}
+
+/** B36 `{ dueDate }` — a `YYYY-MM-DD` date sets it, null clears it. Group items need owner / editor; the backend checks. */
+export async function setChecklistDueDate(tripId: ID, itemId: ID, dueDate: string | null): Promise<ActionResult> {
+  if (dueDate !== null) {
+    const yearError = dueDateYearError(dueDate);
+    if (yearError) return { error: yearError };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return { error: "เลือกวันที่ก่อนบันทึก" };
+  }
+  return write(tripId, () => apiFetch<ChecklistItem>(itemPath(tripId, itemId), { method: "PATCH", json: { dueDate } }));
 }
 
 /** B35 — goes into `category` (an existing one or "เพิ่มเอง"); suggestions use "เพิ่มเอง". */

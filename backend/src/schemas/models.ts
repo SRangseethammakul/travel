@@ -275,6 +275,7 @@ export const ChecklistItemDoc = z.strictObject({
   assigneeId: Id.optional(),
   done: z.boolean(),
   doneBy: Id.optional(),
+  dueDate: IsoDate.optional(),
   fromTemplate: z.boolean(),
   createdAt: z.date(),
 });

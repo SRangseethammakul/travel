@@ -160,3 +160,26 @@ Covered and passing: 401 / 404 for non-Member, pending and removed Members; edit
 1. **RESOLVED (blank = absent for both kinds, whitespace-only included, on create and PATCH; stated in API.md).** `note: ""` on PATCH: group Expense (B30) treats it as "remove the note" (key absent), Personal Expense (B46) stores and returns `note: ""`. API.md only defines `null`. Decide one rule (suggest: blank = absent for both, like `cardName`). Whitespace-only notes (`"   "`) are stored untrimmed on both.
 2. A soft-removed Member (still named by an Expense or Settlement, B6) keeps their Personal Expenses and photo files; API.md says only "hard delete" removes them. The Member cannot read them, but the files stay until the Trip is deleted. Intended?
 3. A signed photo URL stays valid for ~15 minutes after the Member who got it is removed, and a Personal Expense photo URL is usable by anyone who holds it (by design for the local driver and S3 presigned links). Confirm this is accepted.
+
+---
+
+## Checklist Item Due Date (B35, B36; `docs/checklist-due-date.md` phase 3)
+
+Scope: backend working tree on branch `feat/checklist-due-date`, 2026-12-03 (uncommitted). Tests: `backend/src/qa/checklist.p45.qa.test.ts`, new `describe("Due Date")` block (55 tests; the file now has 86). All pass. No bugs found.
+
+| Task | Result | Covered by |
+| --- | --- | --- |
+| 3.1 set / clear on a group item per role | pass | owner and editor 200 (set, clear, POST with date); viewer 403 for set, `null` and POST, date unchanged; not in trip 404; pending Member 404; signed out 401 |
+| 3.2 personal items | pass | the item's owner sets/clears as owner, editor and viewer; viewer can POST with a date; other Members incl. the trip owner get 404 on set and clear, date unchanged; not in anyone else's list |
+| 3.3 invalid dates | pass | `2026-02-30`, `2026-13-01`, `5/12/2026`, date + time (with and without Z), `""`, number, boolean → 400 on PATCH and POST, item unchanged; `null` on POST (group and personal) → 400 |
+| 3.4 accepted dates | pass | past date, date after the trip, `2028-02-29` on POST and PATCH; `2027-02-29` → 400 |
+| 3.5 clearing | pass | key absent in the PATCH response, GET and the stored document (group and personal); clearing again and clearing an item that never had a date → 200; no `null` anywhere in the list; omitted `dueDate` in PATCH leaves it |
+| 3.6 other changes keep the date | pass | tick, untick, assignee change / clear (editor and viewer), personal tick, text + category edit |
+| 3.7 viewer `{ done: true, dueDate }` | pass | 403 (also with `dueDate: null`), `done` / `doneBy` / `dueDate` unchanged, no Activity; viewer `{ done }` alone still 200 |
+| 3.8 PATCH trip dates | pass | group and personal `dueDate` unchanged |
+| 3.9 Activity | pass | group set / change / clear and POST with date: one entry each, text `แก้ไขรายการเช็คลิสต์ "…"`; editor `{ done, dueDate }`: one entry with the done text; personal create / set / change / clear: none and nothing in the feed; rejected requests (400 / 403 / 404): none |
+| 3.10 regression | pass | full `npm test`: 43 files, 934 tests, all pass (includes `routes/phase5.test.ts` and the earlier checklist QA tests) |
+
+Also checked: extra field next to `dueDate` → 400.
+
+**Not covered:** the live :4000 stack (not touched); the `$jsonSchema` validator on a bad `dueDate` is covered by `db/schema.test.ts`, not here; Template items and suggestions having no Due Date (existing default-item test only checks counts); overdue computation is frontend only.

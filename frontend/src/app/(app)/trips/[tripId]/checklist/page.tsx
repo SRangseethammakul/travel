@@ -4,7 +4,7 @@ import { IconLink } from "@/components/ui/IconButton";
 import { Segmented } from "@/components/ui/Segmented";
 import { getChecklist, getChecklistSuggestions, getMembers, requireTripMember } from "@/lib/api";
 import type { ChecklistItem, ChecklistScope } from "@/lib/api/types";
-import { groupChecklist, remainingSuggestions } from "@/lib/checklist";
+import { dueLabel, groupChecklist, remainingSuggestions } from "@/lib/checklist";
 import { formatCountdown, todayISO } from "@/lib/date";
 import { canEditChecklistItem, canTickChecklistItem } from "@/lib/permissions";
 
@@ -21,6 +21,7 @@ export default async function ChecklistPage({ params, searchParams }: PageProps<
   const scope: ChecklistScope = first((await searchParams).scope) === "personal" ? "personal" : "group";
   const { trip, me } = await requireTripMember(tripId);
   const [items, members, suggested] = await Promise.all([getChecklist(tripId), getMembers(tripId), getChecklistSuggestions(scope)]);
+  const today = todayISO();
   const base = `/trips/${encodeURIComponent(tripId)}`;
 
   const groupItems = items.filter((i) => i.scope === "group");
@@ -40,6 +41,8 @@ export default async function ChecklistPage({ params, searchParams }: PageProps<
         done: it.done,
         meta: scope === "group" && it.done && it.doneBy ? `เสร็จโดย ${nameById.get(it.doneBy) ?? "สมาชิกเดิม"}` : null,
         assigneeId: it.assigneeId ?? null,
+        dueDate: it.dueDate ?? null,
+        due: dueLabel(it, today),
         canEdit: canEditChecklistItem(me, it),
         canTick: canTickChecklistItem(me, it),
       }),
@@ -56,7 +59,7 @@ export default async function ChecklistPage({ params, searchParams }: PageProps<
           <div className="flex min-w-0 flex-1 flex-col">
             <h1 className="m-0 font-display text-lg font-semibold">เช็คลิสต์</h1>
             <span className="truncate text-xs text-ink-muted">
-              {trip.name} · {formatCountdown(todayISO(), trip.startDate, trip.endDate)}
+              {trip.name} · {formatCountdown(today, trip.startDate, trip.endDate)}
             </span>
           </div>
         </div>

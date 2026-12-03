@@ -364,12 +364,16 @@ type Hop = { mode: 'walk' | 'train' | 'bus' | 'taxi' | 'car'; minutes?: int; not
   assigneeId?: string;         // Member id
   done: boolean;
   doneBy?: string;             // Member id, set by server
+  dueDate?: string;            // Due Date, YYYY-MM-DD, any date (not limited to the trip); none = no key, never null
   fromTemplate: boolean;
   createdAt: Date;
 }
 ```
 
 - One document per item (not an array in Trip): personal items must be **filtered out in the query** by `ownerId`, and items are ticked independently by many people.
+- **`dueDate`** is cleared with `$unset`. Overdue (not done and `dueDate` before today in Asia/Bangkok) is computed for display, never stored. Changing the trip's dates (B2) does not touch it.
+- `dueDate` needs **no index**: no query filters or sorts by it. A15 loads the whole visible list and keeps its order (`createdAt`, `_id`).
+- `dueDate` needs **no migration**: it is optional, so existing documents pass the new validator, and `ensureSchema` applies the validator with `collMod` when the server starts.
 - Size: 10–100 per trip.
 
 ### 2.12 `activities`
@@ -723,6 +727,7 @@ App-only rules (400): Σ `shares.amount` = `amount`; `memberId`s unique and all 
     scope: { enum: ['group', 'personal'] },
     ownerId: id, text: text(300), category: text(50),
     assigneeId: id, done: { bsonType: 'bool' }, doneBy: id,
+    dueDate: isoDate,   // optional; real calendar dates (no 2026-02-30) are checked by zod
     fromTemplate: { bsonType: 'bool' }, createdAt: { bsonType: 'date' },
   },
   oneOf: [

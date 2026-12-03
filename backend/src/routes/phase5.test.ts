@@ -50,6 +50,31 @@ describe("checklist", () => {
     expect((await request(app()).delete(`/api/trips/${T}/checklist/c-3`).set(as("mint"))).status).toBe(204);
   });
 
+  it("Due Date: create / set / change / clear; viewer 403; viewer sets own personal; bad date 400", async () => {
+    const url = `/api/trips/${T}/checklist`;
+    const mk = await request(app()).post(url).set(as("mint")).send({ scope: "group", text: "จองรถ", category: "การจอง", dueDate: "2026-12-05" });
+    expect(mk.status).toBe(201);
+    expect(mk.body.dueDate).toBe("2026-12-05");
+    const id = mk.body.id;
+    const set = await request(app()).patch(`${url}/${id}`).set(as("mint")).send({ dueDate: "2028-02-29" });
+    expect(set.body.dueDate).toBe("2028-02-29");
+    const tick = await request(app()).patch(`${url}/${id}`).set(as("act")).send({ done: true });
+    expect(tick.body.dueDate).toBe("2028-02-29");
+    const viewer = await request(app()).patch(`${url}/${id}`).set(as("n")).send({ done: false, dueDate: "2026-12-06" });
+    expect(viewer.status).toBe(403);
+    expect((await request(app()).patch(`${url}/${id}`).set(as("n")).send({ dueDate: null })).status).toBe(403);
+    expect((await request(app()).get(url).set(as("mint"))).body.find((c: { id: string }) => c.id === id)).toMatchObject({ done: true, dueDate: "2028-02-29" });
+    const cleared = await request(app()).patch(`${url}/${id}`).set(as("mint")).send({ dueDate: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body).not.toHaveProperty("dueDate");
+    for (const bad of ["2026-02-30", "5/12/2026", "2026-12-05T10:00:00Z", "", 20261205])
+      expect((await request(app()).patch(`${url}/${id}`).set(as("mint")).send({ dueDate: bad })).status).toBe(400);
+    expect((await request(app()).post(url).set(as("mint")).send({ scope: "group", text: "x", category: "y", dueDate: null })).status).toBe(400);
+    const mine = await request(app()).post(url).set(as("n")).send({ scope: "personal", text: "พาสปอร์ต", category: "เอกสาร" });
+    const own = await request(app()).patch(`${url}/${mine.body.id}`).set(as("n")).send({ dueDate: "2026-12-01" });
+    expect(own.body.dueDate).toBe("2026-12-01");
+  });
+
   it("group changes add an Activity; non-members get 404", async () => {
     const before = await collections.activities().countDocuments({ tripId: T });
     await request(app()).post(`/api/trips/${T}/checklist`).set(as("mint")).send({ scope: "group", text: "แลกเงิน", category: "เพิ่มเอง" });

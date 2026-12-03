@@ -49,6 +49,12 @@ describe("schema validators", () => {
     await expectRejected(raw("checklistItems").insertOne(item));
   });
 
+  it("reject a checklist item with a malformed dueDate", async () => {
+    const base = seedData.checklistItems[0]!;
+    await expectRejected(raw("checklistItems").insertOne({ ...base, _id: "bad-due", dueDate: "5/12/2026" }));
+    await raw("checklistItems").insertOne({ ...base, _id: "ok-due", dueDate: "2026-12-05" });
+  });
+
   it("reject a confirmed Settlement without confirmedAt", async () => {
     const s = { ...seedData.settlements.find((x) => x.status === "confirmed")!, _id: "bad-confirmed" };
     delete s.confirmedAt;
