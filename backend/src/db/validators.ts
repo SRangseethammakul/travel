@@ -327,6 +327,7 @@ export const collectionDefs: CollectionDef[] = [
           title: text(200),
           category: { enum: ["stay", "transport", "food", "activity", "other"] },
           payerId: id,
+          fromGroupFund: { enum: [true] }, // optional; false and null are rejected
           method: { enum: ["cash", "promptpay", "card", "wallet"] },
           cardLast4: { bsonType: "string", pattern: "^\\d{4}$" },
           cardName: { bsonType: "string", minLength: 1, maxLength: 30 },
@@ -421,6 +422,53 @@ export const collectionDefs: CollectionDef[] = [
         options: { name: "settlements_open_pair", unique: true, partialFilterExpression: { status: "sent" } },
       },
     ],
+  },
+  {
+    name: "groupFunds",
+    validator: {
+      $jsonSchema: {
+        bsonType: "object",
+        additionalProperties: false,
+        required: ["_id", "tripId", "holderId", "status", "contributions", "createdBy", "createdAt"],
+        properties: {
+          _id: id,
+          tripId: id,
+          holderId: id,
+          targetPerMember: positiveMoney,
+          status: { enum: ["open", "closed"] },
+          contributions: {
+            bsonType: "array",
+            maxItems: 500,
+            items: {
+              bsonType: "object",
+              additionalProperties: false,
+              required: ["_id", "memberId", "amount", "recordedBy", "createdAt"],
+              properties: {
+                _id: id,
+                memberId: id,
+                amount: positiveMoney,
+                note: { bsonType: "string", minLength: 1, maxLength: 200 },
+                recordedBy: id,
+                createdAt: date,
+              },
+            },
+          },
+          createdBy: id,
+          createdAt: date,
+          closedAt: date,
+          closedBy: id,
+        },
+        oneOf: [
+          {
+            properties: { status: { enum: ["open"] } },
+            not: { anyOf: [{ required: ["closedAt"] }, { required: ["closedBy"] }] },
+          },
+          { properties: { status: { enum: ["closed"] } }, required: ["closedAt", "closedBy"] },
+        ],
+      },
+    },
+    // One Group Fund per Trip; closes the race between two creates.
+    indexes: [{ key: { tripId: 1 }, options: { name: "groupFunds_trip", unique: true } }],
   },
   {
     name: "checklistItems",

@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { ChecklistView, type ChecklistRow } from "@/components/checklist/ChecklistView";
 import { IconLink } from "@/components/ui/IconButton";
 import { Segmented } from "@/components/ui/Segmented";
-import { getChecklist, getChecklistSuggestions, getMembers, requireTripMember } from "@/lib/api";
+import { getChecklist, getChecklistSuggestions, getMembersIncludingRemoved, requireTripMember } from "@/lib/api";
 import type { ChecklistItem, ChecklistScope } from "@/lib/api/types";
 import { dueLabel, groupChecklist, remainingSuggestions } from "@/lib/checklist";
 import { formatCountdown, todayISO } from "@/lib/date";
+import { currentMembers, isRemoved, memberLabel, UNKNOWN_MEMBER_NAME } from "@/lib/members";
 import { canEditChecklistItem, canTickChecklistItem } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "เช็คลิสต์ · Plan Trip" };
@@ -20,7 +21,7 @@ export default async function ChecklistPage({ params, searchParams }: PageProps<
   const { tripId } = await params;
   const scope: ChecklistScope = first((await searchParams).scope) === "personal" ? "personal" : "group";
   const { trip, me } = await requireTripMember(tripId);
-  const [items, members, suggested] = await Promise.all([getChecklist(tripId), getMembers(tripId), getChecklistSuggestions(scope)]);
+  const [items, everyMember, suggested] = await Promise.all([getChecklist(tripId), getMembersIncludingRemoved(tripId), getChecklistSuggestions(scope)]);
   const today = todayISO();
   const base = `/trips/${encodeURIComponent(tripId)}`;
 
@@ -30,7 +31,10 @@ export default async function ChecklistPage({ params, searchParams }: PageProps<
   const list = scope === "group" ? groupItems : personalItems;
   const done = doneCount(list);
   const pct = list.length ? Math.round((done * 100) / list.length) : 0;
-  const nameById = new Map(members.map((m) => [m.id, m.id === me.id ? "คุณ" : m.displayName]));
+  // `everyMember` includes removed Members so "เสร็จโดย" and assignees keep a real name; only current ones are pickers.
+  const members = currentMembers(everyMember);
+  const person = (m: (typeof everyMember)[number]) => ({ id: m.id, name: memberLabel(m), color: m.color, avatarUrl: m.avatarUrl });
+  const nameById = new Map(everyMember.map((m) => [m.id, m.id === me.id ? "คุณ" : memberLabel(m)]));
 
   const groups = groupChecklist(list).map((g) => ({
     category: g.category,
@@ -39,7 +43,7 @@ export default async function ChecklistPage({ params, searchParams }: PageProps<
         id: it.id,
         text: it.text,
         done: it.done,
-        meta: scope === "group" && it.done && it.doneBy ? `เสร็จโดย ${nameById.get(it.doneBy) ?? "สมาชิกเดิม"}` : null,
+        meta: scope === "group" && it.done && it.doneBy ? `เสร็จโดย ${nameById.get(it.doneBy) ?? UNKNOWN_MEMBER_NAME}` : null,
         assigneeId: it.assigneeId ?? null,
         dueDate: it.dueDate ?? null,
         due: dueLabel(it, today),
@@ -90,7 +94,8 @@ export default async function ChecklistPage({ params, searchParams }: PageProps<
         tripId={tripId}
         scope={scope}
         groups={groups}
-        people={members.map((m) => ({ id: m.id, name: m.displayName, color: m.color, avatarUrl: m.avatarUrl }))}
+        people={members.map(person)}
+        removedPeople={everyMember.filter(isRemoved).map(person)}
         suggestions={suggestions}
         canAdd={canAdd}
       />

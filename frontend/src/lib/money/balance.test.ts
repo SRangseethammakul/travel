@@ -27,7 +27,7 @@ describe("Tokyo trip balances", () => {
   });
 
   it("computes Outstanding: Act +10,950 · Mint 0 · Beam −5,800 · Ploy −5,150 (sent does not count)", () => {
-    const out = outstandingBalances(tokyoMembers, tokyoExpenses, tokyoSettlements);
+    const out = outstandingBalances(tokyoMembers, tokyoExpenses, tokyoSettlements, null);
     expect(out).toEqual({ act: 1095000, mint: 0, beam: -580000, ploy: -515000 });
     expect(Object.values(out).reduce((a, b) => a + b, 0)).toBe(0);
   });
@@ -36,7 +36,7 @@ describe("Tokyo trip balances", () => {
     const out = outstandingBalances(tokyoMembers, tokyoExpenses, [
       ...tokyoSettlements.filter((s) => s.fromId !== "beam"),
       { fromId: "beam", toId: "act", amount: 580000, status: "confirmed" },
-    ]);
+    ], null);
     expect(out).toEqual({ act: 515000, mint: 0, beam: 0, ploy: -515000 });
   });
 

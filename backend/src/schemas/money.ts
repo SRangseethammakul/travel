@@ -21,6 +21,8 @@ export const ExpenseCreateBody = z.strictObject({
   title: label(200),
   category: ExpenseDoc.shape.category,
   payerId: Id,
+  /** `true`: paid from the Group Fund; the server then stores the Holder as `payerId` and ignores the one sent. */
+  fromGroupFund: z.boolean().optional(),
   method: ExpenseDoc.shape.method,
   cardLast4: CardLast4.optional(),
   cardName: CardName.optional(),
@@ -37,6 +39,8 @@ export const ExpenseUpdateBody = z.strictObject({
   title: label(200).optional(),
   category: ExpenseDoc.shape.category.optional(),
   payerId: Id.optional(),
+  /** `false` takes the Expense off the Group Fund (and needs `payerId`); a missing key keeps the current state. */
+  fromGroupFund: z.boolean().optional(),
   method: ExpenseDoc.shape.method.optional(),
   cardLast4: CardLast4.nullable().optional(),
   cardName: CardNamePatch.nullable().optional(),

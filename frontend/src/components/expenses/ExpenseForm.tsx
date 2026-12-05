@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
@@ -15,8 +15,10 @@ import { createExpense, saveExpense, saveStayExpense, saveTransitExpense } from 
 import { flashPhotoFailures, uploadExpensePhotoAction } from "@/lib/api/expense-photo-actions";
 import type { ColorKey, ExpenseCategory, ID, PaymentMethod, SplitMode } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
+import { lockedEditNotice } from "@/lib/expense-lock";
+import { overspendWarning } from "@/lib/group-fund";
 import { EXPENSE_CATEGORIES, MAX_NOTE, MAX_TITLE, PAYMENT_METHODS, type ExpenseDraft } from "@/lib/expense-draft";
-import { expenseCategoryFormLabel, paymentMethodLabel, splitModeLabel } from "@/lib/labels";
+import { expenseCategoryFormLabel, paymentMethodLabel, splitModeHint, splitModeLabel } from "@/lib/labels";
 import { formatMoney } from "@/lib/money/format";
 import { formatBahtInput, parseBahtInput, satangToInput } from "@/lib/money/input";
 import { computeSplit, spreadRemaining, type SplitResult } from "@/lib/money/split";
@@ -30,12 +32,19 @@ export interface FormMember {
   name: string;
   color: ColorKey;
   avatarUrl?: string;
+  /**
+   * Left the Trip but is on the Expense being edited, so the form keeps them (name already ends with ` (ออกแล้ว)`).
+   * Never a choice: not counted, not added by "เลือกทุกคน", and the payer tile shows only while they are the payer.
+   */
+  removed?: boolean;
 }
 
 export interface ExpenseFormInitial {
   title: string;
   category: ExpenseCategory;
   payerId: ID;
+  /** Paid from the Group Fund (edit of a Fund Expense, or chosen in the form). */
+  fromGroupFund: boolean;
   method: PaymentMethod;
   cardName: string;
   date: string;
@@ -49,19 +58,43 @@ export interface ExpenseFormInitial {
   slipName: string | null;
 }
 
+/** The trip's Group Fund as the form needs it. */
+export interface FormGroupFund {
+  holderId: ID;
+  holderName: string;
+  status: "open" | "closed";
+  /** Satang left in it (may be negative). */
+  balance: number;
+}
+
 interface ExpenseFormProps {
   tripId: ID;
   expenseId: ID | null;
   members: FormMember[];
   trip: { startDate: string; endDate: string };
   initial: ExpenseFormInitial;
+  /** The trip's Group Fund, if any. The "กองกลาง" tile shows while it is open, or when editing a Fund Expense. */
+  groupFund?: FormGroupFund | null;
   /** Opened from AddTransit: the new expense is linked to this Transit card. */
   transitId?: ID;
   /** Opened from a hotel: the saved Expense is linked to that Place's stay. */
   stayPlaceId?: ID;
   /** Card names already used in this trip (group and my personal expenses). */
   usedCardNames?: string[];
+  /** Edit only: removed Members whose figure on this Expense is not 0 (real names). Their money cannot change; a notice says so. */
+  lockedNames?: string[];
 }
+
+/** `ids` sorted by their place in `order`; ids not in `order` keep their relative order at the end. */
+const orderLike = (order: readonly ID[], ids: ID[]): ID[] => {
+  const at = (id: ID) => {
+    const i = order.indexOf(id);
+    return i < 0 ? order.length : i;
+  };
+  return [...ids].sort((a, b) => at(a) - at(b));
+};
+
+const countPickable = (list: readonly FormMember[]) => list.reduce((n, m) => n + (m.removed ? 0 : 1), 0);
 
 const methodIcon: Record<PaymentMethod, IconName> = { cash: "cash", promptpay: "transfer", card: "card", wallet: "wallet" };
 const MODES: SplitMode[] = ["equal", "amount", "shares"];
@@ -70,12 +103,16 @@ const fieldClass =
   "h-12 w-full rounded-icon border border-line-strong bg-surface px-3.5 text-base text-ink placeholder:text-ink-muted/70 transition-colors hover:border-ink-muted focus-visible:border-primary";
 
 /** AddExpense (page 4) and its edit mode: amount, title, category, payer, payment method and the split. */
-export function ExpenseForm({ tripId, expenseId, members, trip, initial, transitId, stayPlaceId, usedCardNames = [] }: ExpenseFormProps) {
+export function ExpenseForm({ tripId, expenseId, members, trip, initial, groupFund = null, transitId, stayPlaceId, usedCardNames = [], lockedNames = [] }: ExpenseFormProps) {
   const ids = useId();
   const [amountText, setAmountText] = useState(satangToInput(initial.amount));
   const [title, setTitle] = useState(initial.title);
   const [category, setCategory] = useState(initial.category);
   const [payerId, setPayerId] = useState(initial.payerId);
+  const [fund, setFund] = useState(initial.fromGroupFund);
+  // Set when a save was refused because the Group Fund closed (or was deleted) meanwhile: the tile goes away, nothing typed is lost.
+  const [fundGone, setFundGone] = useState(false);
+  const payerSection = useRef<HTMLFieldSetElement>(null);
   const [method, setMethod] = useState(initial.method);
   const [cardName, setCardName] = useState(initial.cardName);
   const [date, setDate] = useState(initial.date);
@@ -98,31 +135,47 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
   const withPhotos = !expenseId && !transitId && !stayPlaceId;
 
   const amount = parseBahtInput(amountText) ?? 0;
-  const participantIds = members.filter((m) => selected.has(m.id)).map((m) => m.id);
+  // Kept in the stored share order (new people after): the leftover satang of an equal split goes to the first
+  // listed share when the payer does not share, so a reordered list could move 1 satang and be refused for a removed Member.
+  const participantIds = orderLike(initial.participantIds, members.filter((m) => selected.has(m.id)).map((m) => m.id));
   const n = participantIds.length;
+  // Removed Members stay only because the Expense already names them; they are not counted as people in the trip.
+  const pickableCount = countPickable(members);
   const amounts = useMemo(
     () => Object.fromEntries(Object.entries(custom).map(([id, text]) => [id, parseBahtInput(text) ?? 0])),
     [custom],
   );
 
+  // For a Fund Expense the backend stores the Holder as payer, so the remainder satang goes where it goes for them.
+  const onFund = fund && groupFund !== null && !fundGone;
+  const showFundTile = groupFund !== null && !fundGone && (groupFund.status === "open" || initial.fromGroupFund);
+  const effectivePayerId = onFund ? groupFund.holderId : payerId;
+  // Editing a Fund Expense: what it already took from the fund is added back before checking the balance.
+  const oldFundAmount = expenseId && initial.fromGroupFund ? initial.amount : 0;
+  const overspend = onFund ? overspendWarning(groupFund.balance, amount, oldFundAmount) : null;
+
   const split: SplitResult | null = useMemo(() => {
     try {
-      return computeSplit({ mode, total: amount, payerId, participantIds, amounts, weights });
+      return computeSplit({ mode, total: amount, payerId: effectivePayerId, participantIds, amounts, weights });
     } catch {
       return null;
     }
-  }, [mode, amount, payerId, participantIds, amounts, weights]);
+  }, [mode, amount, effectivePayerId, participantIds, amounts, weights]);
 
   const shareOf = new Map(split?.shares.map((s) => [s.memberId, s.amount]));
   const totalWeight = participantIds.reduce((s, id) => s + (weights[id] ?? 1), 0);
   const nameOf = (id: ID | null) => members.find((m) => m.id === id)?.name ?? "";
   const ready = n > 0 && amount > 0;
   const balanced = !!split?.balanced;
-  const canSave = ready && balanced && title.trim().length > 0 && !pending;
+  // After the Group Fund closed nobody is preselected as payer: saving waits until one is picked.
+  const needPayer = !onFund && !payerId;
+  const canSave = ready && balanced && !needPayer && title.trim().length > 0 && !pending;
 
   const saveLabel = !ready
     ? "ใส่จำนวนเงินและคนที่หาร"
-    : !balanced
+    : needPayer
+      ? "เลือกคนจ่ายก่อน"
+      : !balanced
       ? "ยอดที่แบ่งยังไม่ตรง"
       : !title.trim()
         ? "ใส่ชื่อรายการ"
@@ -138,9 +191,16 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
     else if (split.remaining > 0) status = { text: `ยังเหลือ ${formatMoney(split.remaining)} ที่ยังไม่ได้แบ่ง`, tone: "bg-todo-soft text-todo", spread: true };
     else status = { text: `แบ่งเกินมา ${formatMoney(-split.remaining)}`, tone: "bg-danger-soft text-danger-ink", spread: false };
   } else if (split && mode === "equal" && split.roundingRemainder > 0) {
-    const to = split.remainderTo === payerId ? "ผู้จ่าย" : nameOf(split.remainderTo);
+    const to = split.remainderTo === effectivePayerId ? (onFund ? "คนถือกอง" : "ผู้จ่าย") : nameOf(split.remainderTo);
     status = { text: `หารไม่ลงตัว เศษ ${formatMoney(split.roundingRemainder)} รวมไว้กับ${to}`, tone: "bg-bg text-ink-subtle", spread: false };
   }
+
+  // The save was refused because the fund closed: bring "จ่ายโดย" (and its instruction) into view.
+  useEffect(() => {
+    if (!fundGone) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    payerSection.current?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  }, [fundGone]);
 
   const toggle = (id: ID) =>
     setSelected((prev) => {
@@ -163,7 +223,8 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
     const draft: ExpenseDraft = {
       title,
       category,
-      payerId,
+      payerId: effectivePayerId,
+      fromGroupFund: onFund,
       method,
       cardName: method === "card" ? cardName : "",
       date,
@@ -185,7 +246,7 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
         // B29, then B31a per photo. The Expense stays saved when a photo fails: open its page, where photos can be added again.
         const created = await createExpense(tripId, draft, slipForm);
         if ("error" in created) {
-          setError(created.error);
+          refused(created);
           return;
         }
         const failed = await uploadPickedPhotos(photos, (f) => uploadExpensePhotoAction(tripId, created.expenseId, f), setPhotoProgress);
@@ -200,10 +261,21 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
           : stayPlaceId && !expenseId
             ? await saveStayExpense(tripId, stayPlaceId, draft, slipForm)
             : await saveExpense(tripId, expenseId, draft, slipForm);
-      if (result?.error) setError(result.error);
+      if (result?.error) refused(result);
     });
   };
 
+  /** A refused save keeps every field. If the Group Fund is the reason, the Member picks who paid instead. */
+  function refused(result: { error: string; code?: string }) {
+    setError(result.error);
+    if (result.code === "group_fund_closed" || result.code === "group_fund_not_found") {
+      setFundGone(true);
+      setFund(false);
+      setPayerId("");
+    }
+  }
+
+  const lockedNotice = expenseId ? lockedEditNotice(lockedNames) : null;
   const legend = "mb-2 p-0 text-sm font-semibold";
 
   return (
@@ -229,6 +301,10 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
             />
           </div>
         </div>
+
+        {lockedNotice ? (
+          <p className="m-0 rounded-chip bg-todo-soft px-3 py-2 text-[13px] leading-normal text-todo">{lockedNotice}</p>
+        ) : null}
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${ids}-title`} className="text-sm font-semibold">
@@ -271,29 +347,63 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
           </div>
         </fieldset>
 
-        <fieldset className="m-0 flex flex-col border-0 p-0">
+        <fieldset ref={payerSection} className="m-0 flex scroll-mt-3 flex-col border-0 p-0">
           <legend className={legend}>จ่ายโดย</legend>
+          {fundGone ? (
+            <p role="alert" className="m-0 mb-2 rounded-chip bg-todo-soft px-3 py-2 text-[13px] leading-normal font-semibold text-todo">
+              ใช้กองกลางไม่ได้แล้ว (ปิดหรือถูกลบไปแล้ว) ยังไม่ได้บันทึก เลือกคนจ่ายแล้วกดบันทึกอีกครั้ง ข้อมูลที่กรอกไว้ยังอยู่ครบ
+            </p>
+          ) : null}
           <div role="radiogroup" aria-label="จ่ายโดย" className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+            {showFundTile ? (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={fund}
+                onClick={() => setFund(true)}
+                className={cn(
+                  "flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-2xl border-[1.5px] px-1 py-2.5 text-ink transition-colors duration-150",
+                  fund ? "border-primary bg-primary-soft" : "border-line bg-surface hover:border-line-strong",
+                )}
+              >
+                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-surface">
+                  <Icon name="wallet" size={18} />
+                </span>
+                <span className="max-w-full truncate text-[13px] font-semibold">กองกลาง</span>
+              </button>
+            ) : null}
             {members.map((m) => {
-              const on = payerId === m.id;
+              const on = !onFund && payerId === m.id;
+              if (m.removed && !on) return null;
               return (
                 <button
                   key={m.id}
                   type="button"
                   role="radio"
                   aria-checked={on}
-                  onClick={() => setPayerId(m.id)}
+                  onClick={() => {
+                    setPayerId(m.id);
+                    setFund(false);
+                  }}
                   className={cn(
                     "flex min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-2xl border-[1.5px] px-1 py-2.5 text-ink transition-colors duration-150",
                     on ? "border-primary bg-primary-soft" : "border-line bg-surface hover:border-line-strong",
                   )}
                 >
                   <Avatar name={m.name} color={m.color} src={m.avatarUrl} size="md" />
-                  <span className="max-w-full truncate text-[13px] font-semibold">{m.name}</span>
+                  <span className="line-clamp-2 max-w-full text-center text-[13px] leading-tight font-semibold [overflow-wrap:anywhere]">{m.name}</span>
                 </button>
               );
             })}
           </div>
+          {onFund ? (
+            <div aria-live="polite" className="mt-2 flex flex-col gap-1.5">
+              <p className="m-0 text-xs text-ink-muted">จ่ายจากกองกลาง · {groupFund.holderName} ถือกอง ไม่มีใครเป็นคนจ่าย</p>
+              {overspend ? (
+                <p className="m-0 rounded-chip border border-todo-line bg-todo-soft px-3 py-2 text-[13px] leading-normal font-semibold text-todo">{overspend.text}</p>
+              ) : null}
+            </div>
+          ) : null}
         </fieldset>
 
         <fieldset className="m-0 flex flex-col border-0 p-0">
@@ -340,8 +450,8 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
             </h2>
             <button
               type="button"
-              onClick={() => setSelected(new Set(members.map((m) => m.id)))}
-              disabled={n === members.length}
+              onClick={() => setSelected(new Set(members.filter((m) => !m.removed || selected.has(m.id)).map((m) => m.id)))}
+              disabled={members.every((m) => m.removed || selected.has(m.id))}
               className="min-h-11 cursor-pointer rounded-chip border-0 bg-transparent px-2 text-sm font-semibold text-primary hover:text-primary-hover disabled:cursor-default disabled:text-ink-muted"
             >
               เลือกทุกคน
@@ -353,8 +463,8 @@ export function ExpenseForm({ tripId, expenseId, members, trip, initial, transit
             onChange={setMode}
             options={MODES.map((m) => ({ value: m, label: splitModeLabel[m].label }))}
           />
-          <p className="m-0 text-xs text-ink-muted">{splitModeLabel[mode].hint}</p>
-          {members.length === 1 ? (
+          <p className="m-0 text-xs text-ink-muted">{splitModeHint(mode, onFund)}</p>
+          {pickableCount === 1 ? (
             <div className="flex flex-col gap-1.5 rounded-tile border-[1.5px] border-todo-line bg-todo-soft p-3">
               <p className="m-0 text-[13px] leading-normal font-semibold text-todo">ในทริปมีแค่คุณคนเดียว ยังไม่มีใครให้หารด้วย</p>
               <p className="m-0 text-xs leading-normal text-ink-muted">เพิ่มชื่อเพื่อนก่อน แล้วกลับมาจดค่าใช้จ่ายนี้ (ถ้าจดต่อเลย ยอดจะเป็นของคุณคนเดียว)</p>

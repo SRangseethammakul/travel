@@ -1,8 +1,11 @@
 /** Net Balance and Outstanding (CONTEXT.md). Computed on every request, never stored. */
+import { groupFundFigures, type BalanceGroupFund } from "./group-fund.js";
 
 export interface BalanceExpense {
   payerId: string;
   amount: number;
+  /** Paid from the Group Fund: each sharer counts as having paid their own Share, `payerId` (the Holder) is not credited. */
+  fromGroupFund?: boolean | undefined;
   shares: readonly { memberId: string; amount: number }[];
 }
 
@@ -29,21 +32,33 @@ export function netBalances(memberIds: readonly string[], expenses: readonly Bal
     return r;
   };
   for (const e of expenses) {
-    row(e.payerId).paid += e.amount;
+    if (e.fromGroupFund) for (const s of e.shares) row(s.memberId).paid += s.amount;
+    else row(e.payerId).paid += e.amount;
     for (const s of e.shares) row(s.memberId).share += s.amount;
   }
   for (const r of rows.values()) r.net = r.paid - r.share;
   return [...rows.values()];
 }
 
-/** Net Balance after confirmed Settlements only (`sent` does not count yet). */
+/**
+ * Net Balance after confirmed Settlements only (`sent` does not count yet), plus the settlement
+ * effect of the Group Fund once it is closed. No Group Fund or an open one adds nothing.
+ */
 export function outstandingBalances(
   memberIds: readonly string[],
   expenses: readonly BalanceExpense[],
   settlements: readonly BalanceSettlement[],
+  groupFund: BalanceGroupFund | null,
 ): Record<string, number> {
   const result: Record<string, number> = {};
   for (const b of netBalances(memberIds, expenses)) result[b.memberId] = b.net;
+  if (groupFund?.status === "closed") {
+    for (const r of groupFundFigures(groupFund, expenses).rows) {
+      const current = result[r.memberId];
+      if (current === undefined) throw new Error(`unknown member ${r.memberId}`);
+      result[r.memberId] = current + r.settlementEffect;
+    }
+  }
   for (const s of settlements) {
     if (s.status !== "confirmed") continue;
     const from = result[s.fromId];

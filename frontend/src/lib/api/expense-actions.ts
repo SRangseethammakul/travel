@@ -11,7 +11,8 @@ import { linkStayExpense, writeExpense } from "./expense-write";
 import { getExpense } from "./queries";
 import type { ID, PlanItem } from "./types";
 
-export type ActionResult = { error: string } | null;
+/** `code` is the backend's error code, for the few places that react to it (e.g. the Group Fund closed meanwhile). */
+export type ActionResult = { error: string; code?: string } | null;
 
 /** Expenses, Summary, Main, Trips cards and Activity all change after a money write. */
 function revalidateTripPages() {
@@ -40,7 +41,7 @@ export async function createExpense(
   tripId: ID,
   draft: ExpenseDraft,
   slipForm?: FormData | null,
-): Promise<{ error: string } | { expenseId: ID }> {
+): Promise<{ error: string; code?: string } | { expenseId: ID }> {
   const r = await writeExpense(tripId, null, draft, slipForm);
   if ("error" in r) return r;
   revalidateTripPages();

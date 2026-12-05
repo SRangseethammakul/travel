@@ -1,6 +1,6 @@
 import type { TripBalanceRow } from "../domain/money/trip.js";
 import type { SuggestedTransfer } from "../domain/money/settle.js";
-import type { ExpenseDoc, MemberDoc, SettlementDoc } from "../schemas/models.js";
+import type { ExpenseDoc, GroupFundDoc, MemberDoc, SettlementDoc } from "../schemas/models.js";
 import { memberView, type AvatarMap } from "./member.view.js";
 import { settlementView } from "./settlement.view.js";
 
@@ -10,6 +10,7 @@ export interface BalanceData {
   members: MemberDoc[];
   expenses: ExpenseDoc[];
   settlements: SettlementDoc[];
+  groupFund: GroupFundDoc | null;
   total: number;
   rows: TripBalanceRow[];
   transfers: SuggestedTransfer[];
@@ -58,7 +59,8 @@ export function summaryView(d: BalanceData) {
         expenseId: e._id,
         title: e.title,
         date: e.date,
-        paid: e.payerId === row.member.id ? e.amount : 0,
+        // A Fund Expense: each sharer counts as having paid their own Share; the Holder is not credited with the whole amount.
+        paid: e.fromGroupFund ? (e.shares.find((s) => s.memberId === row.member.id)?.amount ?? 0) : e.payerId === row.member.id ? e.amount : 0,
         share: e.shares.find((s) => s.memberId === row.member.id)?.amount ?? 0,
       }))
       .filter((i) => i.paid !== 0 || i.share !== 0),

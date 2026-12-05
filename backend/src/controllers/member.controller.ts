@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import { currentMember } from "../auth/middleware.js";
-import { AddMemberInput, ChangeRoleInput } from "../schemas/member.inputs.js";
+import { AddMemberInput, ChangeRoleInput, ListMembersQuery } from "../schemas/member.inputs.js";
 import * as members from "../services/member.service.js";
 import { loadAvatars } from "../utils/member-avatars.js";
 import { memberView } from "../views/member.view.js";
@@ -8,7 +8,8 @@ import { param } from "./params.js";
 
 /** A4 GET /api/trips/:tripId/members */
 export const listMembers: RequestHandler = async (req, res) => {
-  const list = await members.list(currentMember(req).tripId);
+  const { include } = ListMembersQuery.parse(req.query);
+  const list = await members.list(currentMember(req).tripId, include === "removed");
   const avatars = await loadAvatars(list);
   res.json(list.map((m) => memberView(m, avatars)));
 };

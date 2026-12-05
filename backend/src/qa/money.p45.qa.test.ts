@@ -198,9 +198,10 @@ describe("Expenses that name a removed Member (first-backend.md: soft remove kee
     expect(res.body.title).toBe("ที่พัก 3 คืน (แก้ชื่อ)");
   });
 
-  it("owner can still delete such an Expense", async () => {
+  it("owner can no longer delete such an Expense: it would change the removed Member's figure (APP-29, 409 member_removed)", async () => {
     await removeMint();
-    expect((await request(app()).delete(`${api}/expenses/e-ramen`).set(as("act"))).status).toBe(204);
+    const res = await request(app()).delete(`${api}/expenses/e-ramen`).set(as("act"));
+    expect([res.status, res.body.error?.code]).toEqual([409, "member_removed"]);
   });
 });
 

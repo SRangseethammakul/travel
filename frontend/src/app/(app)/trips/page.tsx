@@ -8,12 +8,11 @@ import { solidBg } from "@/components/ui/colors";
 import { Icon } from "@/components/ui/Icon";
 import { Money } from "@/components/ui/Money";
 import { Segmented } from "@/components/ui/Segmented";
-import { getCurrentUser, getExpenses, getMembers, getSettlements, getTripBalances, listMyTrips } from "@/lib/api";
+import { getCurrentUser, getExpenses, getGroupFund, getMembers, getMembersIncludingRemoved, getSettlements, getTripBalances, listMyTrips } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { todayISO } from "@/lib/date";
-import { outstandingBalances } from "@/lib/money/balance";
 import { formatMoney } from "@/lib/money/format";
-import { parseTripsTab, tripCardStatus, tripTab, type TripsTab } from "@/lib/trips";
+import { everyoneSettled as checkEveryoneSettled, parseTripsTab, tripCardStatus, tripTab, type TripsTab } from "@/lib/trips";
 
 export const metadata: Metadata = { title: "ทริปของฉัน · Plan Trip" };
 
@@ -29,24 +28,28 @@ export default async function TripsPage({ searchParams }: PageProps<"/trips">) {
   const cards = await Promise.all(
     mine.map(async ({ trip, outstanding: myOutstanding }) => {
       // My Outstanding comes with the trip list (A2); members and totals load per trip.
-      const [members, balances, expenses, settlements] = await Promise.all([
+      const [members, everyMember, balances, expenses, settlements, groupFund] = await Promise.all([
         getMembers(trip.id),
+        getMembersIncludingRemoved(trip.id),
         getTripBalances(trip.id),
         getExpenses(trip.id),
         getSettlements(trip.id),
+        getGroupFund(trip.id),
       ]);
       // A viewer's balances hold only their own row, so "everyone settled" is
       // computed from the whole-trip Expenses and Settlements every role can read.
-      const everyoneSettled = Object.values(
-        outstandingBalances(members.map((m) => m.id), expenses, settlements),
-      ).every((v) => v === 0);
+      // A Group Fund that is still open is not in Outstanding yet, so it keeps the trip from being "all settled".
+      const groupFundOpen = groupFund?.status === "open";
+      // Removed Members can still hold Shares, so they are part of the check; the card's count and avatars use `members` only.
+      const everyoneSettled =
+        !groupFundOpen && checkEveryoneSettled(everyMember.map((m) => m.id), expenses, settlements, groupFund);
       return {
         trip,
         members,
         total: balances.total,
         myOutstanding,
         tab: tripTab(today, trip.startDate, trip.endDate),
-        status: tripCardStatus(today, trip, myOutstanding, everyoneSettled),
+        status: tripCardStatus(today, trip, myOutstanding, everyoneSettled, groupFundOpen),
       };
     }),
   );

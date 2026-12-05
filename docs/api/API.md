@@ -31,7 +31,7 @@ Roles column: **any** = any Member of the trip · **editor+** = owner or editor 
 | A1 | `GET /api/me` | signed in | `getCurrentUser()` | `User` |
 | A2 | `GET /api/trips` | signed in | `listMyTrips()` | `{ trip: Trip; me: Member; outstanding: Satang }[]`, sorted by `startDate` |
 | A3 | `GET /api/trips/:tripId` | any | `getTrip()`, `requireTripMember()` | `{ trip: Trip; me: Member }` |
-| A4 | `GET /api/trips/:tripId/members` | any | `getMembers()` | `Member[]` |
+| A4 | `GET /api/trips/:tripId/members` | any | `getMembers()` | `Member[]`. `?include=removed` also lists soft-removed Members (`status: "removed"`, same order and shape, same `avatarUrl` rule) so old Expenses and Settlements can name them; any other value of `include` → 400 `invalid_input` |
 | A5 | `GET /api/trips/:tripId/invite` | owner | `getInvite()` | `Invite \| null` |
 | A6 | `GET /api/trips/:tripId/documents` | any | `getDocuments()` | `TripDocument[]` (no file URLs) |
 | A7 | `GET /api/trips/:tripId/places` | any | `getPlaces()` | `Place[]` (each with `photos`, see B15a) |
@@ -45,6 +45,7 @@ Roles column: **any** = any Member of the trip · **editor+** = owner or editor 
 | A15 | `GET /api/trips/:tripId/checklist` | any | `getChecklist()` | `ChecklistItem[]` — group items + the Current Member's personal items only |
 | A16 | `GET /api/trips/:tripId/activity?type=` | any | `getActivity()` | `Activity[]` newest first; optional `type` = `expense \| settlement \| plan \| member` |
 | A17 | `GET /api/dev/users` | dev only | `listUsers()` | `User[]` — for the dev user switcher; 404 in production |
+| A18 | `GET /api/trips/:tripId/group-fund` | any (every role sees the whole Group Fund) | `getGroupFund()` | `GroupFundView \| null` (`null` = no Group Fund yet; see "Group Fund") |
 
 ### Notes on Part A
 
@@ -59,7 +60,7 @@ Roles column: **any** = any Member of the trip · **editor+** = owner or editor 
   }
   ```
   **Viewer (SPEC "ดูยอดของตัวเอง", decided 2026-11-12, revised the same day):** A11/A12 return every Expense and A13 every Settlement of the trip, for viewers too. Only balances and summary are filtered: `rows` has only the viewer's own row and `transfers` only those where the viewer is `from` or `to`; `total` stays the trip total. owner/editor get every row. The same applies to `GET /api/trips/:tripId/summary` (`rows` + their `items`; `byCategory` stays the whole trip).
-  `net` = paid − share (Expenses only). `outstanding` = net after `confirmed` Settlements. `transfers` = Suggested Transfers from Outstanding, each with the matching non-confirmed Settlement if one exists. Test numbers for the Tokyo trip: total ฿30,350; net Act +14,050 · Mint −3,100 · Beam −5,800 · Ploy −5,150; outstanding Act +10,950 · Mint 0 · Beam −5,800 · Ploy −5,150.
+  `net` = paid − share (Expenses only). For an Expense paid from the Group Fund (`fromGroupFund: true`) each sharer counts as having paid their own Share (`paid += share`, `share += share`), so `net` does not change and the Holder is not credited with the whole amount. `outstanding` = net after `confirmed` Settlements, plus the Member's Group Fund settlement effect once the Group Fund is `closed` (an open Group Fund adds nothing). The same applies to A2, `GET .../summary` (`rows[].items[].paid` of a Fund Expense is the Member's own Share) and the B6 check. `transfers` = Suggested Transfers from Outstanding, each with the matching non-confirmed Settlement if one exists. Test numbers for the Tokyo trip: total ฿30,350; net Act +14,050 · Mint −3,100 · Beam −5,800 · Ploy −5,150; outstanding Act +10,950 · Mint 0 · Beam −5,800 · Ploy −5,150.
 - **A15:** today `getChecklist(tripId, viewerMemberId)` takes the viewer id from the caller. The API must not accept it — the server filters by the session's Member, in the query.
 - **A16:** `Activity.text` is stored neutral (e.g. "แจ้งโอนเงินให้ Act"); the frontend turns the viewer's own name into "คุณ". Paging: `?limit=` (1–100, default 50) and `?before=<createdAt of the last item shown>&beforeId=<its id>`. With `beforeId` the next page starts exactly after that item; `before` alone is inclusive (so items in the same millisecond are never skipped) and the client dedupes by `id`.
 - Not endpoints (stay in the frontend as pure functions): `planItemDay`, `planItemTime`, `scheduledPlaceIds`, grouping by area/type/day.
@@ -77,7 +78,7 @@ Roles column: **any** = any Member of the trip · **editor+** = owner or editor 
 | B3 | `DELETE /api/trips/:tripId` | owner | 20 | → `204` |
 | B4 | `POST /api/trips/:tripId/members` | owner | 6 / 20 | `{ displayName, role? }` → `Member` (Unclaimed) |
 | B5 | `PATCH /api/trips/:tripId/members/:memberId` | owner | 20 | `{ role }` → `Member` (can't demote the last owner → 409) |
-| B6 | `DELETE /api/trips/:tripId/members/:memberId` | owner | 20 | → `204`; Member with Outstanding ≠ 0 → 409 (open SPEC edge case) |
+| B6 | `DELETE /api/trips/:tripId/members/:memberId` | owner | 20 | → `204`; Member with Outstanding ≠ 0 → 409 `outstanding_not_zero` (open SPEC edge case). Then, a Settlement with status `sent` to or from the Member → `409 settlement_unconfirmed` ("มีการโอนที่ยังไม่ยืนยันกับสมาชิกคนนี้ ต้องยืนยันก่อนนำออก"; confirm it with B33 first; APP-32). While the Group Fund is open: the Holder → `409 group_fund_holder`; position ≠ 0 → `409 group_fund_not_settled`, whose message depends on the case: position < 0 (spent more than put in: top up or close), position > 0 with no Shares in Fund Expenses (return the money and delete the contribution, or close), position > 0 with Shares (close), each naming the amount. A Member who is the Holder or has a contribution is soft-removed, never deleted |
 | B7 | `PUT /api/trips/:tripId/invite` | owner | 20 | `{ expiresIn: '1d' \| '7d' \| 'never', requireApproval }` → `Invite` |
 | B8 | `POST /api/trips/:tripId/invite/reset` | owner | 20 | → `Invite` with a new `token` |
 | B9 | `GET /api/join/:token` | public | 10 JoinTrip | → `{ trip: Pick<Trip, 'name' \| 'destination' \| 'startDate' \| 'endDate' \| 'cover'>; members: { member: Member; expenseCount: number; total: Satang }[] }` (Unclaimed Members with what is linked to them); expired → 410 |
@@ -142,9 +143,9 @@ City Legs are edited with B2 (`legs`).
 
 | # | Method & path | Role | Body → Response |
 | --- | --- | --- | --- |
-| B29 | `POST /api/trips/:tripId/expenses` | editor+ | `{ title, category, payerId, method, cardName?, cardLast4?, amount, splitMode, shares: { memberId, amount?, weight? }[], slipDocId?, note?, date }` → `Expense` |
-| B30 | `PATCH /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | same fields, partial → `Expense`. Changing `method` keeps the existing slip; `slipDocId: null` removes it |
-| B31 | `DELETE /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | → `204` |
+| B29 | `POST /api/trips/:tripId/expenses` | editor+ | `{ title, category, payerId, fromGroupFund?, method, cardName?, cardLast4?, amount, splitMode, shares: { memberId, amount?, weight? }[], slipDocId?, note?, date }` → `Expense`. `fromGroupFund: true` needs an open Group Fund (`400 group_fund_not_found` when there is none, `409 group_fund_closed` when closed); the server stores the Holder as `payerId` and ignores the one sent (still required in the body) |
+| B30 | `PATCH /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | same fields, partial → `Expense`. Changing `method` keeps the existing slip; `slipDocId: null` removes it. `fromGroupFund: true` moves it onto an open Group Fund (same errors as B29); a missing key keeps the current state (an Expense on the Group Fund stays on it, even when closed, and `payerId` follows the Holder); `fromGroupFund: false` on an Expense on the Group Fund takes it off and needs the real `payerId` in the same request, else `400 payer_required`. `false` on any other Expense changes nothing. **Removed Members (APP-29):** `409 member_removed` when the change would alter the figure of a removed Member (paid − own Share; payer, Holder or sharer), or toggle `fromGroupFund` while one has a figure; title, note, photos, category, date, method, slip and money changes that leave their figure alone are fine. Checked after 404/403/400, writes nothing, no Activity. Exception: allowed when their resulting Outstanding (counting a still-open Group Fund position) is exactly 0 |
+| B31 | `DELETE /api/trips/:tripId/expenses/:expenseId` | owner, or editor who created it | → `204`. `409 member_removed` when a removed Member is on the Expense with a non-zero figure (same exception as B30: allowed if it brings their Outstanding to exactly 0) |
 | B31a | `POST /api/trips/:tripId/expenses/:expenseId/photos` | owner, or editor who created it | multipart `file` (JPEG/PNG/WebP/HEIC, type read from the bytes, 10 MB, max 10 photos per Expense) → `201` `ExpensePhoto`. `400 file_required` / `unsupported_file_type`, `413 file_too_large`, `409 photo_limit`, `403` for anyone else (viewers too), `404` unknown Expense. No Activity. |
 | B31b | `DELETE /api/trips/:tripId/expenses/:expenseId/photos/:photoId` | owner, or editor who created it | → `204` (`403` for anyone else, `404 photo_not_found`). No Activity. |
 | B32 | `POST /api/trips/:tripId/settlements` | self (sender) | `{ toId, amount?, slipDocId? }` → `Settlement` with `status: 'sent'` (the sender reports a transfer; `fromId` = Current Member; `toId` must be an `active` Member, else `400`; see the Settlement rules below) |
@@ -192,6 +193,31 @@ Same storage as Place photos. Local driver URLs: `${PUBLIC_API_URL}/api/files/ex
 | B38 | `GET /api/checklist/suggestions?scope=` | signed in | → `{ text, category }[]` (static list) |
 
 Another Member's personal item → 404.
+
+### Group Fund (กองกลาง)
+
+Members put money into one shared Group Fund per Trip, Expenses can be paid from it, and closing it folds what is left (or missing) into "ใครต้องโอนให้ใคร". The app only keeps the record. Rules and test numbers: `docs/group-fund.md`. Mounted at `/api/trips/:tripId/group-fund`. Money is integer satang; balance, positions and effects are computed on every request, never stored.
+
+**Manager** = the Fund Holder (any role) or an owner. An editor who created the Group Fund but is not the Holder gets `403`. Every write below runs: Group Fund missing → `404 group_fund_not_found`; not a manager → `403 forbidden`; then one conditional update; when nothing matched the errors are chosen in the order listed.
+
+| # | Method & path | Role | Body → Response |
+| --- | --- | --- | --- |
+| A18 | `GET /api/trips/:tripId/group-fund` | any | → `GroupFundView \| null` |
+| B48 | `POST /api/trips/:tripId/group-fund` | owner, editor | `{ holderId, targetPerMember? }` → `201 GroupFundView`. `targetPerMember` is a positive integer or absent (`null` → `400`). `holderId` not an active Member → `400 unknown_member`; one exists already → `409 group_fund_exists` |
+| B49 | `PATCH /api/trips/:tripId/group-fund` | manager | `{ holderId?, targetPerMember?: n \| null }` → `GroupFundView`. `null` removes the target. New `holderId` not an active Member → `400 unknown_member`; changing the Holder once there is a contribution or a Fund Expense → `409 group_fund_in_use` (sending the current Holder is not a change) |
+| B50 | `DELETE /api/trips/:tripId/group-fund` | manager | → `204`. Any contribution or Fund Expense → `409 group_fund_in_use` |
+| B51 | `POST /api/trips/:tripId/group-fund/contributions` | manager | `{ memberId, amount, note? }` → `201 GroupFundView`. `amount` positive integer satang; `note` max 200, blank = absent. Not an active Member → `400 unknown_member`; closed → `409 group_fund_closed`; 500 already → `409 contribution_limit` |
+| B52 | `DELETE /api/trips/:tripId/group-fund/contributions/:contributionId` | manager | → `GroupFundView`. Closed → `409 group_fund_closed`; `404 contribution_not_found`; its Member has been removed → `409 member_removed` |
+| B53 | `POST /api/trips/:tripId/group-fund/close` | manager | → `GroupFundView`. Already closed → `409 group_fund_closed` |
+| B54 | `POST /api/trips/:tripId/group-fund/reopen` | manager | → `GroupFundView`. Not closed → `409 group_fund_open`; the Holder has been removed (a `pending` Holder is fine) → `409 group_fund_holder_removed`; any Settlement created at or after `closedAt` (any status) → `409 settled_after_close` |
+
+`GroupFundView` = `{ id, tripId, holderId, targetPerMember?, status: 'open' | 'closed', contributions: { id, memberId, amount, note?, recordedBy, createdAt }[], createdBy, createdAt, closedAt?, closedBy?, contributed, spent, balance, canReopen, rows }`
+- `contributed` = Σ contributions; `spent` = Σ `amount` of Expenses with `fromGroupFund`; `balance` = contributed − spent (may be negative: the Holder advanced the difference). `closedAt` / `closedBy` exist only while closed; `targetPerMember` is absent when there is no target, never `null`.
+- `rows: { memberId, contributed, share, position, settlementEffect }[]` — every active Member, plus anyone else with a non-zero `contributed`, `share`, `position` or `settlementEffect`. `position` = contributed − `share` (their Shares in Fund Expenses). `settlementEffect` = `position`; for the Holder `position − balance`. Effects sum to 0. They count in Outstanding only while the Group Fund is `closed`.
+- `canReopen` = closed, the Holder is not `removed`, and no Settlement was created at or after `closedAt`.
+- Contributions never count in the trip total, categories, budget or admin "spent". Fund Expenses do, like any Expense. `Expense.fromGroupFund` is `true` or absent, never `false`.
+- Activity (type `settlement`, `refId: null`): create, contribution added / deleted, close, reopen, delete, e.g. `รับเงินเข้ากองกลางจาก Mint ฿3,000`. Fund Expenses keep type `expense`, with `จากกองกลาง` in the text.
+- Errors, Thai messages and error order: see the table in `docs/group-fund.md` and the services; one shape `{ error: { code, message } }`.
 
 ### Personal Expenses (ค่าใช้จ่ายส่วนตัว)
 

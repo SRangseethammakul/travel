@@ -5,10 +5,11 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
 import { removeExpense } from "@/lib/api/expense-actions";
+import { lockedDeleteNote } from "@/lib/expense-lock";
 import type { ID } from "@/lib/api/types";
 
 /** "ลบรายการนี้" + confirmation sheet (ExpenseDetail mockup). */
-export function DeleteExpenseButton({ tripId, expenseId, title }: { tripId: ID; expenseId: ID; title: string }) {
+export function DeleteExpenseButton({ tripId, expenseId, title, lockedNames = [] }: { tripId: ID; expenseId: ID; title: string; lockedNames?: string[] }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
@@ -17,21 +18,25 @@ export function DeleteExpenseButton({ tripId, expenseId, title }: { tripId: ID; 
     startTransition(async () => {
       const result = await removeExpense(tripId, expenseId);
       if (result?.error) {
+        // The dialog stays open with the reason, so the Member sees why and can cancel.
         setError(result.error);
-        setOpen(false);
       }
     });
 
+  const close = () => {
+    setOpen(false);
+    setError("");
+  };
+  const note = lockedDeleteNote(lockedNames);
+
   return (
     <>
-      <Button variant="danger-outline" block icon={<Icon name="trash" size={18} />} onClick={() => setOpen(true)}>
+      <Button variant="danger-outline" block icon={<Icon name="trash" size={18} />} onClick={() => {
+          setError("");
+          setOpen(true);
+        }}>
         ลบรายการนี้
       </Button>
-      {error ? (
-        <p role="alert" className="m-0 text-center text-[13px] text-danger">
-          {error}
-        </p>
-      ) : null}
       <ConfirmDialog
         open={open}
         title={`ลบ "${title}"?`}
@@ -39,8 +44,15 @@ export function DeleteExpenseButton({ tripId, expenseId, title }: { tripId: ID; 
         confirmLabel="ลบรายการ"
         pending={pending}
         onConfirm={confirm}
-        onCancel={() => setOpen(false)}
-      />
+        onCancel={close}
+      >
+        {note ? <p className="m-0 text-[13px] leading-normal text-ink-muted">{note}</p> : null}
+        {error ? (
+          <p role="alert" className="m-0 rounded-chip bg-danger-soft px-3 py-2 text-[13px] leading-normal font-semibold text-danger-ink">
+            {error}
+          </p>
+        ) : null}
+      </ConfirmDialog>
     </>
   );
 }

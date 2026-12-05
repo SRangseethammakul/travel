@@ -4,6 +4,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Money } from "@/components/ui/Money";
 import type { Member } from "@/lib/api/types";
 import type { TransferRow } from "@/lib/expenses";
+import { nameOf } from "@/lib/members";
 
 interface Props {
   base: string;
@@ -11,6 +12,7 @@ interface Props {
   toPay: readonly TransferRow[];
   /** Rows where I am the receiver and a report is waiting for me (sent). */
   toConfirm: readonly TransferRow[];
+  /** Includes removed Members: a pending transfer can still name one. */
   members: readonly Member[];
 }
 
@@ -29,7 +31,7 @@ export function TransferStrip({ base, toPay, toConfirm, members }: Props) {
         <ul className="m-0 flex list-none flex-col overflow-hidden rounded-tile bg-surface p-0">
           {rows.map((r) => {
             const other = byId.get(mode === "pay" ? r.toId : r.fromId);
-            const name = other?.displayName ?? "สมาชิก";
+            const name = nameOf(byId, mode === "pay" ? r.toId : r.fromId);
             const text =
               mode === "confirm"
                 ? `${name} แจ้งโอน · กดยืนยันรับ`

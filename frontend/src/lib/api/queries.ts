@@ -11,6 +11,7 @@ import type {
   Activity,
   ChecklistItem,
   Expense,
+  GroupFund,
   ID,
   Invite,
   Member,
@@ -56,6 +57,15 @@ export async function requireTripMember(tripId: ID): Promise<{ trip: Trip; me: M
 /** A4 GET /api/trips/:tripId/members — includes `pending` Members (see Member.status). */
 export async function getMembers(tripId: ID): Promise<Member[]> {
   return apiFetch<Member[]>(`${tripPath(tripId)}/members`);
+}
+
+/**
+ * A4 with `?include=removed`: the normal list plus soft-removed Members (`status: "removed"`).
+ * Use it only to look up names and ids named by old Expenses, Settlements and Activity; never for pickers or counts
+ * (pass it through `currentMembers` for those).
+ */
+export async function getMembersIncludingRemoved(tripId: ID): Promise<Member[]> {
+  return apiFetch<Member[]>(`${tripPath(tripId)}/members?include=removed`);
 }
 
 /** A5 GET /api/trips/:tripId/invite — owner only; other roles (403) and "no invite yet" get null. */
@@ -152,6 +162,11 @@ export async function getSettlements(tripId: ID): Promise<Settlement[]> {
  */
 export async function getTripBalances(tripId: ID): Promise<TripBalances> {
   return apiFetch<TripBalances>(`${tripPath(tripId)}/balances`);
+}
+
+/** A18 GET /api/trips/:tripId/group-fund — every role sees the whole Group Fund; null = the trip has none yet. */
+export async function getGroupFund(tripId: ID): Promise<GroupFund | null> {
+  return apiFetch<GroupFund | null>(`${tripPath(tripId)}/group-fund`);
 }
 
 // ── Checklist & activity ────────────────────────────────────────────────────

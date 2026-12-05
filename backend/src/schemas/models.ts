@@ -209,7 +209,10 @@ export const ExpenseDoc = z.strictObject({
   tripId: Id,
   title: text(200),
   category: z.enum(["stay", "transport", "food", "activity", "other"]),
+  /** The Fund Holder on a Fund Expense (not used for money there). */
   payerId: Id,
+  /** Paid from the Group Fund. Absent = paid by `payerId`; never `false`. */
+  fromGroupFund: z.literal(true).optional(),
   method: z.enum(["cash", "promptpay", "card", "wallet"]),
   cardLast4: z.string().regex(/^\d{4}$/).optional(), // legacy: old data only; new input uses cardName
   cardName: z.string().min(1).max(30).optional(),
@@ -265,6 +268,31 @@ export const SettlementDoc = z.strictObject({
   confirmedAt: z.date().optional(),
 });
 
+/** The one shared fund of a Trip (docs/db/schema.md §2.15). Balance, positions and effects are computed, never stored. */
+export const GroupFundContributionDoc = z.strictObject({
+  _id: Id,
+  memberId: Id,
+  amount: PositiveSatang,
+  note: z.string().min(1).max(200).optional(),
+  recordedBy: Id,
+  createdAt: z.date(),
+});
+
+export const MAX_GROUP_FUND_CONTRIBUTIONS = 500;
+
+export const GroupFundDoc = z.strictObject({
+  _id: Id,
+  tripId: Id,
+  holderId: Id,
+  targetPerMember: PositiveSatang.optional(),
+  status: z.enum(["open", "closed"]),
+  contributions: z.array(GroupFundContributionDoc).max(MAX_GROUP_FUND_CONTRIBUTIONS),
+  createdBy: Id,
+  createdAt: z.date(),
+  closedAt: z.date().optional(),
+  closedBy: Id.optional(),
+});
+
 export const ChecklistItemDoc = z.strictObject({
   _id: Id,
   tripId: Id,
@@ -317,6 +345,8 @@ export type PlanItemDoc = z.infer<typeof PlanItemDoc>;
 export type ExpenseDoc = z.infer<typeof ExpenseDoc>;
 export type PersonalExpenseCategory = z.infer<typeof PersonalExpenseCategory>;
 export type PersonalExpenseDoc = z.infer<typeof PersonalExpenseDoc>;
+export type GroupFundDoc = z.infer<typeof GroupFundDoc>;
+export type GroupFundContributionDoc = z.infer<typeof GroupFundContributionDoc>;
 export type SettlementDoc = z.infer<typeof SettlementDoc>;
 export type ChecklistItemDoc = z.infer<typeof ChecklistItemDoc>;
 export type ActivityDoc = z.infer<typeof ActivityDoc>;

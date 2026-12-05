@@ -4,6 +4,9 @@ import { Role } from "./models.js";
 
 const displayName = z.string().trim().min(1).max(50);
 
+/** A4 query: `include=removed` also lists soft-removed Members. */
+export const ListMembersQuery = z.object({ include: z.literal("removed").optional() });
+
 /** B4 add an Unclaimed Member. */
 export const AddMemberInput = z.strictObject({ displayName, role: Role.default("editor") });
 

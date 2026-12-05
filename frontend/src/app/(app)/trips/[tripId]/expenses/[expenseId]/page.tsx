@@ -9,13 +9,15 @@ import { Pill } from "@/components/ui/Chip";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { IconLink } from "@/components/ui/IconButton";
 import { Money } from "@/components/ui/Money";
-import { getDocument, getDocumentUrl, getExpense, getMembers, requireTripMember } from "@/lib/api";
+import { getDocument, getDocumentUrl, getExpense, getMembersIncludingRemoved, requireTripMember } from "@/lib/api";
 import { slipLabel } from "@/utils/slip-label";
 import type { PaymentMethod } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { daysBetween, formatDate, formatTimestamp } from "@/lib/date";
+import { lockedMemberNames } from "@/lib/expense-lock";
 import { equalShareAmount, expenseEditHint } from "@/lib/expenses";
 import { expenseCategoryFormLabel, paymentMethodLabel, splitModeLabel } from "@/lib/labels";
+import { memberLabel, nameOf } from "@/lib/members";
 import { formatMoney } from "@/lib/money/format";
 import { canEditExpense } from "@/lib/permissions";
 
@@ -29,7 +31,7 @@ const methodStyle: Record<PaymentMethod, { icon: IconName; tint: string }> = {
 export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[tripId]/expenses/[expenseId]">) {
   const { tripId, expenseId } = await params;
   const { trip, me } = await requireTripMember(tripId);
-  const [expense, members] = await Promise.all([getExpense(tripId, expenseId), getMembers(tripId)]);
+  const [expense, members] = await Promise.all([getExpense(tripId, expenseId), getMembersIncludingRemoved(tripId)]);
   if (!expense) notFound();
   const [slip, slipUrl] = expense.slipDocId
     ? await Promise.all([getDocument(tripId, expense.slipDocId), getDocumentUrl(tripId, expense.slipDocId)])
@@ -37,8 +39,13 @@ export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[t
 
   const base = `/trips/${encodeURIComponent(tripId)}`;
   const byId = new Map(members.map((m) => [m.id, m]));
-  const payer = byId.get(expense.payerId);
-  const name = (id: string | undefined) => (id ? (byId.get(id)?.displayName ?? "สมาชิก") : "");
+  const fromFund = expense.fromGroupFund === true;
+  // A Fund Expense has no payer: payerId is only the Holder, who is not credited or marked as having paid.
+  const payer = fromFund ? undefined : byId.get(expense.payerId);
+  // `members` includes removed Members: an old Expense can still name one (shown as "ชื่อ (ออกแล้ว)").
+  const name = (id: string | undefined) => (id ? nameOf(byId, id) : "");
+  const creator = byId.get(expense.createdBy);
+  const creatorForHint = creator ? { role: creator.role, displayName: memberLabel(creator) } : undefined;
   const canEdit = canEditExpense(me, expense);
   const offset = daysBetween(trip.startDate, expense.date);
   const inTrip = offset >= 0 && expense.date <= trip.endDate;
@@ -71,14 +78,37 @@ export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[t
 
         <section aria-label="การจ่าย" className="flex flex-col rounded-card bg-surface px-4 py-1">
           <div className="flex items-center gap-3 border-b border-line-soft py-3">
-            {payer ? <Avatar name={payer.displayName} color={payer.color} src={payer.avatarUrl} size="md" /> : null}
+            {fromFund ? (
+              <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-surface">
+                <Icon name="wallet" size={18} />
+              </span>
+            ) : payer ? (
+              <Avatar name={payer.displayName} color={payer.color} src={payer.avatarUrl} size="md" />
+            ) : null}
             <span className="flex flex-1 flex-col">
               <span className="text-[13px] text-ink-muted">จ่ายโดย</span>
-              <span className="font-semibold">
-                {name(expense.payerId)}
-                {expense.payerId === me.id ? " (คุณ)" : ""}
-              </span>
+              {fromFund ? (
+                <>
+                  <span className="font-semibold">กองกลาง</span>
+                  <span className="text-xs text-ink-muted">
+                    จ่ายจากกองกลาง · หาร {expense.shares.length} คน · {byId.has(expense.payerId) ? nameOf(byId, expense.payerId) : "คนถือกอง"} ถือกอง
+                  </span>
+                </>
+              ) : (
+                <span className="font-semibold">
+                  {name(expense.payerId)}
+                  {expense.payerId === me.id ? " (คุณ)" : ""}
+                </span>
+              )}
             </span>
+            {fromFund ? (
+              <Link
+                href={`${base}/group-fund`}
+                className="flex min-h-11 shrink-0 items-center rounded-chip px-2 text-[13px] font-semibold no-underline"
+              >
+                ดูกองกลาง
+              </Link>
+            ) : null}
           </div>
           <div className="flex items-center gap-3 py-3">
             <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-[10px]", method.tint)}>
@@ -107,7 +137,7 @@ export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[t
           <ul className="m-0 flex list-none flex-col p-0">
             {expense.shares.map((s) => {
               const m = byId.get(s.memberId);
-              const isPayer = s.memberId === expense.payerId;
+              const isPayer = !fromFund && s.memberId === expense.payerId;
               return (
                 <li key={s.memberId} className="flex min-h-12 items-center gap-3">
                   {m ? <Avatar name={m.displayName} color={m.color} src={m.avatarUrl} size="sm" /> : null}
@@ -126,7 +156,7 @@ export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[t
               );
             })}
           </ul>
-          {!expense.shares.some((s) => s.memberId === expense.payerId) ? (
+          {!fromFund && !expense.shares.some((s) => s.memberId === expense.payerId) ? (
             <p className="m-0 text-xs text-ink-muted">{name(expense.payerId)} จ่ายแทน ไม่ได้ร่วมหารรายการนี้</p>
           ) : null}
           <Link href={`${base}/summary`} className="mt-1.5 flex min-h-11 items-center border-t border-line-soft pt-1 text-[13px] no-underline">
@@ -153,10 +183,10 @@ export default async function ExpenseDetailPage({ params }: PageProps<"/trips/[t
         </p>
 
         {canEdit ? (
-          <DeleteExpenseButton tripId={tripId} expenseId={expense.id} title={expense.title} />
+          <DeleteExpenseButton tripId={tripId} expenseId={expense.id} title={expense.title} lockedNames={lockedMemberNames(expense, members)} />
         ) : (
           <p className="m-0 rounded-icon bg-surface px-4 py-3 text-center text-[13px] text-ink-muted">
-            {expenseEditHint(me.role, byId.get(expense.createdBy))}
+            {expenseEditHint(me.role, creatorForHint)}
           </p>
         )}
       </main>

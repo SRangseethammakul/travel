@@ -1,23 +1,25 @@
 import { tripBalances } from "../domain/money/index.js";
 import { findExpenses } from "../models/expense.model.js";
 import { listAllTripMembers } from "../models/member.model.js";
+import { findGroupFund } from "../models/group-fund.model.js";
 import { findSettlements } from "../models/settlement.model.js";
 import type { MemberDoc } from "../schemas/models.js";
 import type { BalanceData } from "../views/balance.view.js";
 
 /**
- * Net Balance, Outstanding and Suggested Transfers, computed from the trip's Expenses and
- * Settlements on every call (never stored). Uses every Member, since old Expenses may name
+ * Net Balance, Outstanding and Suggested Transfers, computed from the trip's Expenses,
+ * Settlements and Group Fund on every call (never stored). Uses every Member, since old Expenses may name
  * removed ones.
  */
 export async function loadBalances(tripId: string): Promise<BalanceData> {
-  const [members, expenses, settlements] = await Promise.all([
+  const [members, expenses, settlements, groupFund] = await Promise.all([
     listAllTripMembers(tripId),
     findExpenses(tripId),
     findSettlements(tripId),
+    findGroupFund(tripId),
   ]);
-  const computed = tripBalances(members.map((m) => m._id), expenses, settlements);
-  return { members, expenses, settlements, ...computed };
+  const computed = tripBalances(members.map((m) => m._id), expenses, settlements, groupFund);
+  return { members, expenses, settlements, groupFund, ...computed };
 }
 
 /**

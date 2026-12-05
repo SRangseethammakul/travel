@@ -7,12 +7,14 @@ import { Icon } from "@/components/ui/Icon";
 import { Money } from "@/components/ui/Money";
 import { Segmented } from "@/components/ui/Segmented";
 import { expenseCategoryStyle } from "@/components/ui/colors";
-import { getExpenses, getMembers, getPersonalExpenses, getSettlements, getTripBalances, requireTripMember } from "@/lib/api";
+import { getExpenses, getGroupFund, getMembersIncludingRemoved, getPersonalExpenses, getSettlements, getTripBalances, requireTripMember } from "@/lib/api";
 import type { Member, PersonalExpense, Trip } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { groupExpensesByDay, personalTotals, shareCaption, suggestedRow, transferRows } from "@/lib/expenses";
 import { paymentMethodLabel } from "@/lib/labels";
-import { canAddExpense } from "@/lib/permissions";
+import { currentMembers, nameOf } from "@/lib/members";
+import { todayISO, tripPhase } from "@/lib/date";
+import { canAddExpense, canCreateGroupFund, canManageGroupFund } from "@/lib/permissions";
 import { transferStrip } from "@/lib/settle-view";
 
 type View = "group" | "personal";
@@ -36,15 +38,18 @@ export default async function ExpensesPage({ params, searchParams }: PageProps<"
   const view: View = (await searchParams).view === "personal" ? "personal" : "group";
   const { trip, me } = await requireTripMember(tripId);
   if (view === "personal") return <PersonalView trip={trip} me={me} />;
-  const [expenses, members, balances, settlements] = await Promise.all([
+  const [expenses, everyMember, balances, settlements, groupFund] = await Promise.all([
     getExpenses(tripId),
-    getMembers(tripId),
+    getMembersIncludingRemoved(tripId),
     getTripBalances(tripId),
     getSettlements(tripId),
+    getGroupFund(tripId),
   ]);
 
   const base = `/trips/${encodeURIComponent(tripId)}`;
-  const names = new Map(members.map((m) => [m.id, m.displayName]));
+  // `everyMember` includes removed Members so old Expenses still show a real name; counts use current Members only.
+  const members = currentMembers(everyMember);
+  const byId = new Map(everyMember.map((m) => [m.id, m]));
   const mine = balances.rows.find((r) => r.member.id === me.id);
   const share = mine?.share ?? 0;
   const paid = mine?.paid ?? 0;
@@ -53,11 +58,13 @@ export default async function ExpensesPage({ params, searchParams }: PageProps<"
   const outstanding = mine?.outstanding ?? 0;
   const days = groupExpensesByDay(expenses, trip);
   const canAdd = canAddExpense(me);
+  const activeCount = members.filter((m) => !m.status || m.status === "active").length;
+  const fundEnded = groupFund?.status === "open" && canManageGroupFund(me, groupFund) && tripPhase(todayISO(), trip.startDate, trip.endDate) === "past";
   const strip = solo
     ? { toPay: [], toConfirm: [] }
     : transferStrip(
         transferRows(
-          members.map((m) => m.id),
+          everyMember.map((m) => m.id),
           settlements,
           balances.transfers.map(suggestedRow),
         ),
@@ -114,7 +121,43 @@ export default async function ExpensesPage({ params, searchParams }: PageProps<"
       </TabPageHeader>
 
       <main className="flex flex-col gap-[18px] px-5 pt-1 pb-24">
-        <TransferStrip base={base} toPay={strip.toPay} toConfirm={strip.toConfirm} members={members} />
+        {groupFund ? (
+          <Link
+            href={`${base}/group-fund`}
+            className="flex min-h-14 items-center gap-3 rounded-tile bg-surface p-3.5 text-ink no-underline hover:bg-surface-alt hover:text-ink"
+          >
+            <span aria-hidden="true" className="flex size-[42px] shrink-0 items-center justify-center rounded-chip bg-primary-soft text-primary">
+              <Icon name="wallet" size={22} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="font-semibold">
+                กองกลาง ·{" "}
+                {groupFund.status === "closed" ? (
+                  "ปิดแล้ว"
+                ) : groupFund.balance < 0 ? (
+                  <>
+                    ติดลบ <Money value={-groupFund.balance} className="font-sans" />
+                  </>
+                ) : (
+                  <>
+                    เหลือ <Money value={groupFund.balance} className="font-sans" />
+                  </>
+                )}
+              </span>
+              {fundEnded ? <span className="text-[13px] font-semibold text-todo">จบทริปแล้ว ปิดกองเพื่อคืนเงินที่เหลือ</span> : null}
+            </span>
+            <Icon name="chevronRight" size={18} className="shrink-0 text-ink-muted" />
+          </Link>
+        ) : canCreateGroupFund(me) && activeCount >= 2 ? (
+          <Link
+            href={`${base}/group-fund`}
+            className="flex min-h-11 items-center gap-2 self-start rounded-chip border-[1.5px] border-dashed border-control px-3.5 text-sm font-medium text-ink no-underline hover:border-ink-muted hover:text-ink"
+          >
+            <Icon name="wallet" size={18} />
+            ตั้งกองกลาง
+          </Link>
+        ) : null}
+        <TransferStrip base={base} toPay={strip.toPay} toConfirm={strip.toConfirm} members={everyMember} />
         {days.map((d) => (
           <section key={d.date} aria-labelledby={`day-${d.date}`} className="flex flex-col gap-2">
             <h2 id={`day-${d.date}`} className="m-0 flex justify-between text-sm font-semibold text-ink-muted">
@@ -146,7 +189,8 @@ export default async function ExpensesPage({ params, searchParams }: PageProps<"
                         <span className="font-semibold">{e.title}</span>
                         <span className="text-[13px] text-ink-muted">
                           <span className="sr-only">{style.label} · </span>
-                          {names.get(e.payerId)} จ่าย · หาร {e.shares.length} คน
+                          {/* A Fund Expense has no payer: its payerId is only the Holder. */}
+                          {e.fromGroupFund ? "จ่ายจากกองกลาง" : `${nameOf(byId, e.payerId)} จ่าย`} · หาร {e.shares.length} คน
                           <PhotoCount count={e.photos.length} />
                         </span>
                       </span>

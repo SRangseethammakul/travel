@@ -149,6 +149,11 @@ export interface TransferRow {
   toId: ID;
   amount: Satang;
   status: TransferStatus;
+  /**
+   * A `sent` report that no longer fits the suggestions: its pair left the Suggested Transfers, or the reported
+   * amount is more than the pair's current suggested amount. Confirming it changes the other suggestions.
+   */
+  staleReport?: boolean;
 }
 
 /** A Suggested Transfer as a `transferRows` input; `sentAmount` is the open report, if any. */
@@ -175,6 +180,9 @@ export function suggestedRow(t: {
  * then the Suggested Transfers from Outstanding (โอนเงิน). While a report is
  * `sent` the pair shows the reported amount (รอยืนยัน), followed by what is
  * left when the report was partial (waiting). Ordered by the payer's member order.
+ * Every `sent` Settlement is listed exactly once until the receiver confirms it, even when its pair is
+ * no longer a Suggested Transfer (a Group Fund closed or an Expense changed after the report): that row
+ * carries its own amount and `staleReport` (APP-31).
  */
 export function transferRows(
   memberOrder: readonly ID[],
@@ -184,15 +192,27 @@ export function transferRows(
   const rows: TransferRow[] = settlements
     .filter((s) => s.status === "confirmed")
     .map((s) => ({ key: s.id, fromId: s.fromId, toId: s.toId, amount: s.amount, status: "confirmed" as const }));
+  const pairKey = (from: ID, to: ID) => `${from}>${to}`;
+  // One open report per pair (the backend refuses a second); the first one listed is the one shown.
+  const sent = new Map<string, Pick<Settlement, "amount">>();
+  for (const s of settlements) if (s.status === "sent" && !sent.has(pairKey(s.fromId, s.toId))) sent.set(pairKey(s.fromId, s.toId), s);
+  const suggestedKeys = new Set<string>();
   for (const t of suggested) {
-    const key = `${t.fromId}>${t.toId}`;
-    if (t.sentAmount === null) {
+    const key = pairKey(t.fromId, t.toId);
+    suggestedKeys.add(key);
+    const sentAmount = t.sentAmount ?? sent.get(key)?.amount ?? null;
+    if (sentAmount === null) {
       rows.push({ key, fromId: t.fromId, toId: t.toId, amount: t.amount, status: "pending" });
       continue;
     }
-    rows.push({ key, fromId: t.fromId, toId: t.toId, amount: t.sentAmount, status: "sent" });
-    const left = t.amount - t.sentAmount;
+    rows.push({ key, fromId: t.fromId, toId: t.toId, amount: sentAmount, status: "sent", ...(sentAmount > t.amount ? { staleReport: true } : {}) });
+    const left = t.amount - sentAmount;
     if (left > 0) rows.push({ key: `${key}:rest`, fromId: t.fromId, toId: t.toId, amount: left, status: "waiting" });
+  }
+  for (const s of settlements) {
+    const key = pairKey(s.fromId, s.toId);
+    if (s.status !== "sent" || suggestedKeys.has(key) || sent.get(key) !== s) continue;
+    rows.push({ key, fromId: s.fromId, toId: s.toId, amount: s.amount, status: "sent", staleReport: true });
   }
   const rank = (id: ID) => {
     const i = memberOrder.indexOf(id);
@@ -201,6 +221,17 @@ export function transferRows(
   // Stable sort: a pair's sent row stays before its waiting row.
   return rows.sort((a, b) => rank(a.fromId) - rank(b.fromId));
 }
+
+/**
+ * True when a Suggested Transfer is still to be paid while a reported transfer outside the suggestions waits
+ * for confirmation, or a report larger than its pair's current suggestion (APP-35): the suggestions do not
+ * count that money yet, so they change once it is confirmed (APP-31).
+ */
+export function confirmWaitingFirst(rows: readonly Pick<TransferRow, "status" | "staleReport">[]): boolean {
+  return rows.some((r) => r.staleReport) && rows.some((r) => r.status === "pending");
+}
+
+export const CONFIRM_WAITING_FIRST = "มีการโอนที่รอยืนยันอยู่ ช่วยยืนยันรายการนั้นก่อน เพราะยอดที่ต้องโอนด้านล่างจะเปลี่ยนหลังยืนยัน";
 
 /** Unread Activity for the bell: not read by this User and not done by their own Member. */
 export function unreadCount(activity: readonly Pick<Activity, "actorId" | "readBy">[], userId: ID, memberId: ID): number {

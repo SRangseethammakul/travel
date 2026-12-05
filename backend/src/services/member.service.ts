@@ -1,6 +1,8 @@
 import { newId } from "../db/ids.js";
 import { PALETTE } from "../domain/colors.js";
+import { formatBaht } from "../domain/format.js";
 import { ROLE_LABEL } from "../domain/labels.js";
+import { groupFundFigures } from "../domain/money/group-fund.js";
 import { outstandingOf } from "../domain/money/trip.js";
 import { HttpError } from "../errors.js";
 import { addActivity } from "../models/activity.model.js";
@@ -15,6 +17,7 @@ import {
   findMemberAnyStatus,
   findTripMember,
   insertMembers,
+  listAllTripMembers,
   listTripMembers,
   revertPendingClaim,
   setMemberRole,
@@ -42,8 +45,8 @@ async function assertNotLastOwner(target: MemberDoc): Promise<void> {
 }
 
 /** A4 */
-export function list(tripId: string): Promise<MemberDoc[]> {
-  return listTripMembers(tripId);
+export function list(tripId: string, includeRemoved = false): Promise<MemberDoc[]> {
+  return includeRemoved ? listAllTripMembers(tripId) : listTripMembers(tripId);
 }
 
 /** B4 — adds an Unclaimed Member. */
@@ -81,14 +84,36 @@ export async function changeRole(me: MemberDoc, memberId: string, role: MemberDo
 }
 
 /**
- * B6, docs/db/schema.md §5.4: last owner → 409; Outstanding ≠ 0 → 409; still named by an
- * Expense/Settlement → soft remove; otherwise delete (and their personal checklist and Personal Expenses).
+ * B6, docs/db/schema.md §5.4: last owner → 409; Outstanding ≠ 0 → 409; a `sent` Settlement to or from them → 409; open Group Fund: Holder or position ≠ 0 → 409; still named by an
+ * Expense/Settlement/Group Fund → soft remove; otherwise delete (and their personal checklist and Personal Expenses).
  */
 export async function remove(me: MemberDoc, memberId: string): Promise<void> {
   const target = await loadTarget(me.tripId, memberId);
   await assertNotLastOwner(target);
-  if (outstandingOf(await loadBalanceInputs(me.tripId), target._id) !== 0) {
+  const inputs = await loadBalanceInputs(me.tripId);
+  if (outstandingOf(inputs, target._id) !== 0) {
     throw new HttpError(409, "outstanding_not_zero", "สมาชิกคนนี้ยังมียอดค้าง ต้องเคลียร์ก่อนนำออก");
+  }
+  // A reported transfer nobody has confirmed yet would be stranded if its sender or receiver left.
+  if (inputs.settlements.some((s) => s.status === "sent" && (s.fromId === target._id || s.toId === target._id))) {
+    throw new HttpError(409, "settlement_unconfirmed", "มีการโอนที่ยังไม่ยืนยันกับสมาชิกคนนี้ ต้องยืนยันก่อนนำออก");
+  }
+  // While the Group Fund is open its money is not in Outstanding yet, so check it here.
+  if (inputs.groupFund?.status === "open") {
+    if (inputs.groupFund.holderId === target._id) {
+      throw new HttpError(409, "group_fund_holder", "สมาชิกคนนี้เป็นคนถือกองกลาง ต้องปิดหรือลบกองกลางก่อนนำออก");
+    }
+    const row = groupFundFigures(inputs.groupFund, inputs.expenses).rows.find((r) => r.memberId === target._id);
+    const position = row?.position ?? 0;
+    if (position !== 0) {
+      const message =
+        position < 0
+          ? `สมาชิกคนนี้ใช้เงินกองกลางเกินที่ลงไว้ ${formatBaht(-position)} ต้องลงเงินเพิ่มหรือปิดกองก่อนนำออก`
+          : row && row.share > 0
+            ? `สมาชิกคนนี้ยังมีเงินในกองกลาง ${formatBaht(position)} ต้องปิดกองก่อนนำออก`
+            : `สมาชิกคนนี้ยังมีเงินในกองกลาง ${formatBaht(position)} ต้องคืนเงินแล้วลบรายการเงินลงกอง หรือปิดกองก่อนนำออก`;
+      throw new HttpError(409, "group_fund_not_settled", message);
+    }
   }
   if (await isMemberReferenced(me.tripId, target._id)) {
     await softRemoveMember(me.tripId, target._id);

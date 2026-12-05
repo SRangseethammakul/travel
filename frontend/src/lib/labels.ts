@@ -60,6 +60,12 @@ export const paymentMethodLabel: Record<PaymentMethod, string> = {
   wallet: "e-Wallet",
 };
 
+/** Hint under the split mode: a Fund Expense has no payer, its satang remainder goes to the Holder. */
+export function splitModeHint(mode: SplitMode, fromGroupFund: boolean): string {
+  if (mode === "equal" && fromGroupFund) return "ทุกคนจ่ายเท่ากัน เศษสตางค์รวมไว้กับคนถือกอง";
+  return splitModeLabel[mode].hint;
+}
+
 export const splitModeLabel: Record<SplitMode, { label: string; hint: string; title: string }> = {
   equal: { label: "เท่ากัน", hint: "ทุกคนจ่ายเท่ากัน เศษสตางค์รวมไว้กับผู้จ่าย", title: "หารเท่ากัน" },
   amount: { label: "ระบุจำนวน", hint: "ใส่ยอดของแต่ละคนเอง เช่น คนที่ไม่ดื่มจ่ายน้อยกว่า", title: "ระบุจำนวน" },

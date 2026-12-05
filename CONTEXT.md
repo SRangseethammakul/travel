@@ -33,7 +33,7 @@ _Avoid_: Owner, superuser, moderator
 ### Money
 
 **Expense**:
-One purchase paid by one **Member** (the payer) and split among some Members as **Shares**.
+One purchase paid by one **Member** (the payer) or from the **Group Fund**, and split among some Members as **Shares**. One paid from the Group Fund is a Fund Expense and has no payer.
 _Avoid_: Bill, transaction, payment
 
 **Share**:
@@ -45,11 +45,11 @@ Money one **Member** spent only for themself, recorded so they can follow their 
 _Avoid_: private expense, solo expense
 
 **Net Balance**:
-What a **Member** paid minus the sum of their **Shares**, across all Expenses in the Trip. Positive means they are owed money. Not affected by **Settlements**.
+What a **Member** paid minus the sum of their **Shares**, across all Expenses in the Trip. Positive means they are owed money. Each Share of an Expense paid from the **Group Fund** counts as paid by the Member it belongs to, so such an Expense changes nobody's Net Balance. Not affected by **Settlements** or **Contributions**.
 _Avoid_: Balance, total
 
 **Outstanding**:
-A **Member**'s **Net Balance** after subtracting **Settlements** that are confirmed. Zero means the Member is fully settled. Settlements that are only sent do not count yet.
+A **Member**'s **Net Balance** after subtracting **Settlements** that are confirmed. Zero means the Member is fully settled. Settlements that are only sent do not count yet. A closed **Group Fund** is included: what each Member gets back from it or still owes it. An open Group Fund is not.
 _Avoid_: Balance, remaining, debt
 
 **Settlement**:
@@ -59,6 +59,18 @@ _Avoid_: Payment, repayment, transfer
 **Suggested Transfer**:
 A transfer the system proposes, computed from **Outstanding** so the group needs as few transfers as possible. It becomes a **Settlement** once someone acts on it.
 _Avoid_: Debt, settlement
+
+**Group Fund** (กองกลาง):
+The one shared fund of a Trip, which Members put money into and **Expenses** can be paid from. The app only records it; the **Fund Holder** keeps the real money. Its balance is all **Contributions** minus all Expenses paid from it, and may be negative, meaning the Holder advanced the difference. While it is open it does not affect **Outstanding**; once closed, what is left or missing does.
+_Avoid_: Pool, kitty, wallet, budget
+
+**Fund Holder** (คนถือกอง):
+The **Member** who keeps the **Group Fund**'s money. They can have any role and may be an **Unclaimed Member**.
+_Avoid_: Treasurer, owner, payer
+
+**Contribution** (เงินลงกอง):
+Money one **Member** put into the **Group Fund**. It is not spending, so it never counts in the Trip's total, and it is not a **Settlement**.
+_Avoid_: Deposit, payment, top-up
 
 **Slip**:
 One file that proves money was paid — a transfer slip or a shop receipt. An **Expense** (any payment method) or a **Settlement** may have at most one Slip. It is evidence only and never changes any amount.
