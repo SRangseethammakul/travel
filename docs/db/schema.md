@@ -2,7 +2,7 @@
 
 Status: **design, not implemented**. The `backend` agent implements this in `backend/src/db/` (ช่วง 1 of `first-backend.md`).
 
-Sources, in order of precedence: `docs/design/SPEC.md` → decided agreements in `first-backend.md` / `first-frontend.md` → `frontend/src/lib/api/types.ts` → MongoDB skill advice. Access patterns come from `docs/api/API.md` (A1–A17 reads, B1–B47 writes; B44–B47 are Personal Expenses) and `frontend/src/lib/api/queries.ts`. Terms follow `CONTEXT.md`.
+Sources, in order of precedence: `docs/design/SPEC.md` → decided agreements in `first-backend.md` / `first-frontend.md` → `frontend/src/lib/api/types.ts` → MongoDB skill advice. Access patterns come from `docs/api/API.md` (A1–A17 reads, B1–B47 writes; B44–B47 are Personal Expenses) and, for the Group Fund (A18, B48–B54), `docs/group-fund.md` and `frontend/src/lib/api/queries.ts`. Terms follow `CONTEXT.md`.
 
 ## 0. Conventions
 
@@ -25,7 +25,7 @@ Frequency: **H** = every page view of that screen · **M** = per user action · 
 | --- | --- | --- | --- | --- | --- |
 | auth | every `/api/trips/:tripId/**` — Current Member + role | read | H | members | `members_user_trip` (unique partial) |
 | A1 | `GET /api/me` | read | H | users | `_id` |
-| A2 | `GET /api/trips` (my trips + my Outstanding) | read | H | members → trips → expenses, settlements (per trip) | `members_user_trip` (prefix `userId`), trips `_id`, `expenses_trip_date`, `settlements_trip` |
+| A2 | `GET /api/trips` (my trips + my Outstanding) | read | H | members → trips → expenses, settlements, groupFunds (per trip) | `members_user_trip` (prefix `userId`), trips `_id`, `expenses_trip_date`, `settlements_trip`, `groupFunds_trip` |
 | A3 | `GET /api/trips/:tripId` | read | H | trips, members | `_id`, `members_user_trip` |
 | A4 | `GET /api/trips/:tripId/members` | read | H | members | `members_trip` |
 | A5 | `GET /api/trips/:tripId/invite` | read | L | invites | `_id` (= tripId) |
@@ -37,14 +37,14 @@ Frequency: **H** = every page view of that screen · **M** = per user action · 
 | A11 | `GET .../expenses` sorted by date, createdAt | read | H | expenses | `expenses_trip_date` (equality + sort) |
 | A12 | `GET .../expenses/:id` | read | M | expenses | `_id` (+ `tripId` in filter) |
 | A13 | `GET .../settlements` | read | H | settlements | `settlements_trip` |
-| A14 | `GET .../balances` | read | H | members, expenses, settlements | `members_trip`, `expenses_trip_date`, `settlements_trip` |
+| A14 | `GET .../balances` | read | H | members, expenses, settlements, groupFunds | `members_trip`, `expenses_trip_date`, `settlements_trip`, `groupFunds_trip` |
 | A15 | `GET .../checklist` (group + my personal) | read | H | checklistItems | `checklist_trip_scope_owner` |
 | A16 | `GET .../activity?type=` newest first, paginated | read | H | activities | `activities_trip_created` / `activities_trip_type_created` |
 | A17 | `GET /api/dev/users` | read | L | users | collection scan (5 docs, dev only) |
 | B1 | create trip (+ owner Member + Unclaimed Members) | insert | L | trips, members, activities | — |
 | B2 | patch trip (incl. `legs`, `meetingPoint`) | update | L | trips | `_id` |
 | B3 | delete trip | delete | L | all trip-scoped | every `*_trip*` index |
-| B4–B6 | add / change role / remove Member | write | L | members (+ expenses, settlements for B6 checks) | `_id`, `members_trip`, `expenses_trip_date` |
+| B4–B6 | add / change role / remove Member | write | L | members (+ expenses, settlements, groupFunds for B6 checks) | `_id`, `members_trip`, `expenses_trip_date`, `settlements_trip`, `groupFunds_trip` |
 | B7–B8 | set / reset invite | upsert | L | invites | `_id` |
 | B9 | `GET /api/join/:token` (public) | read | L | invites → trips, members, expenses | `invites_token` (unique), `members_trip`, `expenses_trip_date` |
 | B10 | join / Claim | update or insert | L | members, activities | `_id`, `members_user_trip` (uniqueness) |
@@ -57,7 +57,7 @@ Frequency: **H** = every page view of that screen · **M** = per user action · 
 | B22 | tag usage count | count | L | places | `places_tagIds` |
 | B23 | rename / merge Area | update many | L | places | `places_trip_city_area` |
 | B24–B28 | plan item CRUD, Hop | write | M | planItems | `_id`, `planItems_trip_day_time` |
-| B29–B31 | expense CRUD | write | M | expenses (+ planItems.expenseId on delete) | `_id` |
+| B29–B31 | expense CRUD | write | M | expenses (+ planItems.expenseId on delete; + groupFunds when `fromGroupFund`) | `_id`, `groupFunds_trip` |
 | B32–B34 | report / confirm / re-slip settlement | insert / conditional update | M | settlements | `_id` (+ status in filter) |
 | B35–B37 | checklist CRUD | write | M | checklistItems | `_id` |
 | B38 | checklist suggestions | — | L | none (static list in code) | — |
@@ -65,11 +65,16 @@ Frequency: **H** = every page view of that screen · **M** = per user action · 
 | B41 | OAuth callback: find or create User | read/upsert | L | users | `users_provider_subject` (unique partial) |
 | B44 | `GET .../personal-expenses` — my Personal Expenses, by date | read | H (personal view of the expenses tab) | personalExpenses | `personalExpenses_trip_owner_date` (equality `tripId`+`ownerId` + full sort) |
 | B45–B47 | create / edit / delete my Personal Expense | write | M | personalExpenses (+ trips for the date check) | `_id` (+ `tripId`, `ownerId` in filter) |
+| A18 | `GET .../group-fund` | read | H | groupFunds, expenses, members, settlements (`canReopen`) | `groupFunds_trip` (unique), `expenses_trip_date`, `members_trip`, `settlements_trip` |
+| B48 | create Group Fund | insert | L | groupFunds, members | `groupFunds_trip` (uniqueness), members `_id` |
+| B49–B50 | change / delete Group Fund | conditional update / delete | L | groupFunds, expenses (in-use check) | `groupFunds_trip`, `_id`, `expenses_trip_date` prefix |
+| B51–B52 | add / delete contribution | conditional update | M | groupFunds, members | `groupFunds_trip`, `_id` |
+| B53–B54 | close / reopen Group Fund | conditional update | L | groupFunds, members and settlements (B54) | `groupFunds_trip`, `_id`, `settlements_trip` (`tripId` + `createdAt` range) |
 | all writes | append Activity | insert | M | activities | — |
 
 ## 2. Collections
 
-Fourteen collections: `users`, `trips`, `members`, `invites`, `documents`, `places`, `tags`, `planItems`, `expenses`, `settlements`, `checklistItems`, `activities`, `personalExpenses`, `requestLogs` (capped, admin dashboard).
+Fifteen collections: `users`, `trips`, `members`, `invites`, `documents`, `places`, `tags`, `planItems`, `expenses`, `settlements`, `checklistItems`, `activities`, `personalExpenses`, `groupFunds`, `requestLogs` (capped, admin dashboard).
 
 Sizes are per trip, from `frontend/src/lib/mock/seed.ts` (Tokyo: 4 Members, 12 Places, ~4 days of plan, 5 Expenses, 2 Settlements) scaled to a realistic upper bound for a group trip.
 
@@ -305,7 +310,8 @@ type Hop = { mode: 'walk' | 'train' | 'bus' | 'taxi' | 'car'; minutes?: int; not
   tripId: string;
   title: string;
   category: 'stay' | 'transport' | 'food' | 'activity' | 'other';
-  payerId: string;             // Member id
+  payerId: string;             // Member id; on a Fund Expense the Holder, and not used for money
+  fromGroupFund?: true;            // paid from the Group Fund; absent = paid by payerId, never false
   method: 'cash' | 'promptpay' | 'card' | 'wallet';
   cardLast4?: string;          // /^\d{4}$/
   amount: int;                 // satang, > 0
@@ -328,6 +334,8 @@ type Hop = { mode: 'walk' | 'train' | 'bus' | 'taxi' | 'car'; minutes?: int; not
   - `$jsonSchema` cannot check a sum; the app enforces it (`src/domain/money/split`) and returns 400. `Share.amount` is always stored (resolved by the server for `equal` / `shares`).
 - **`photos` are embedded** like Place photos: max 10 (validator + atomic conditional `$push` on `photos.9` not existing), read with the Expense, never queried alone. B30 is a full replace, so the service copies `photos` into the replacement. Separate from the Slip.
 - **Payer / share Members referenced by `memberId`**, never by `userId` or name — so a Claim never touches Expenses.
+- **Removed Members (APP-29, decided 2026-12-04).** B30 and B31 refuse with `409 member_removed` when they would change the figure of a Member with `status: 'removed'`. Figure of Member m on an Expense = `(payerId === m ? amount : 0) − share(m)`; this holds for a Fund Expense too (`payerId` is the Holder, who carries the fund's balance once it is closed). Old and new version are compared for every removed Member (delete = new figure 0); toggling `fromGroupFund` is refused while a removed Member has a non-zero figure before or after. Exception for trips already in the bad state: allowed when the Member's current Outstanding, read as if the Group Fund were closed (so an open fund's position counts), plus the change equals exactly 0, and `fromGroupFund` is not toggled. Pure rule in `domain/money/removed-member.ts`; nothing stored.
+- **`fromGroupFund`** marks a Fund Expense (2.15). `payerId` stays required and holds the Fund Holder, so the validator and existing readers do not change, but **anything that credits or shows the payer must check `fromGroupFund` first**. No new index: the only query on it (`{ tripId, fromGroupFund: true }`, 5.7) scans at most one trip's Expenses through `expenses_trip_date`.
 - Size: 0–500 per trip, ≤ ~2 KB each (≈ 1 MB per trip at the extreme).
 
 ### 2.10 `settlements`
@@ -439,6 +447,39 @@ Admin dashboard request log (screen 27). **Capped collection**, 1,000 documents 
 { _id: string; at: Date; method: string; path: string; status: int; ms: int; userId: string | null }
 ```
 
+### 2.15 `groupFunds`
+
+The **Group Fund** (CONTEXT.md): the one shared fund of a Trip. Product rules: `docs/group-fund.md`.
+
+```ts
+{
+  _id: string;
+  tripId: string;              // unique: one Group Fund per Trip
+  holderId: string;            // Member id of the Fund Holder
+  targetPerMember?: int;       // satang, > 0; absent = no target, never null
+  status: 'open' | 'closed';
+  contributions: {             // EMBEDDED, max 500, oldest first; [] when empty, never absent
+    _id: string;               // newId()
+    memberId: string;          // who put the money in
+    amount: int;               // satang, > 0
+    note?: string;             // 1-200 characters
+    recordedBy: string;        // Member id
+    createdAt: Date;
+  }[];
+  createdBy: string;           // Member id
+  createdAt: Date;
+  closedAt?: Date;             // closedAt and closedBy: both present while closed, both absent while open
+  closedBy?: string;           // Member id
+}
+```
+
+- **Own collection, not embedded in `trips`**: every change is a conditional update on the Group Fund's own `status`, and A3 does not need it. The unique index on `tripId` makes "one per Trip" race-safe. Unlike `invites`, `_id` is not the `tripId`, so a write aimed at a deleted Group Fund cannot hit a new one.
+- **Contributions embedded**: bounded (500), always read with the Group Fund, never queried alone. A contribution is one `$push` filtered on `status: 'open'`, so it cannot race with closing: it is either in the Group Fund before it closes, or refused. In a separate collection this would need a transaction.
+- **Fund Expenses stay in `expenses`** with `fromGroupFund: true`. They have the same Shares, photos, Slip and permissions as any Expense, and the trip total and categories keep working unchanged.
+- **Nothing derived is stored**: balance, positions and settlement effects are computed (section 6).
+- Every person is a Member id, so a Claim (5.1) never touches this collection.
+- Size: 0–1 per trip, ~200 B per contribution: typically < 5 KB, ~125 KB at the extreme.
+
 ## 3. Indexes
 
 `_id` indexes are implicit and not listed. Names are fixed so tests can assert them.
@@ -463,8 +504,9 @@ Admin dashboard request log (screen 27). **Capped collection**, 1,000 documents 
 | activities | `activities_created` | `{ createdAt: -1 }` | — | Admin: busiest trips / active trips in a time window |
 | activities | `activities_actor_created` | `{ actorId: 1, createdAt: -1 }` | — | Admin: one User's latest activity (by their Member ids) |
 | personalExpenses | `personalExpenses_trip_owner_date` | `{ tripId: 1, ownerId: 1, date: 1, createdAt: 1 }` | — | B44 (equality + full sort, no in-memory sort), B6 hard-delete cleanup, B3 (prefix `tripId`) |
+| groupFunds | `groupFunds_trip` | `{ tripId: 1 }` | unique | A18, A2/A14 balance reads, B6, B3; one Group Fund per Trip, so two creates at once → E11000 → 409 |
 
-Total: 15 secondary indexes, at most 2 per collection — cheap on writes.
+Total: 19 secondary indexes, at most 2 per collection except `activities` (4) — cheap on writes. `groupFunds` needs no other index: every query starts from `tripId` or `_id` and reads one document.
 
 **SPEC index hints**
 - `Place { tripId, area }` → **changed to `{ tripId, city, area }`**. B23 renames/merges an Area *within a city*, and A7's city tabs filter by city; `{ tripId, city, area }` serves both plus every `tripId`-only query. Listed under Proposed changes to SPEC.
@@ -678,8 +720,10 @@ const hop = {
     _id: id, tripId: id, title: text(200),
     category: { enum: ['stay', 'transport', 'food', 'activity', 'other'] },
     payerId: id,
+    fromGroupFund: { enum: [true] },   // optional; false and null are rejected
     method: { enum: ['cash', 'promptpay', 'card', 'wallet'] },
     cardLast4: { bsonType: 'string', pattern: '^\\d{4}$' },
+    cardName: { bsonType: 'string', minLength: 1, maxLength: 30 },
     amount: positiveMoney,
     currency: { enum: ['THB'] },
     baseAmount: positiveMoney,
@@ -773,6 +817,40 @@ App-only rules (400): Σ `shares.amount` = `amount`; `memberId`s unique and all 
 ```
 App-only rules (400): `date` within the trip's `startDate`–`endDate`; `title` not blank; `baseAmount` = `amount` (set by the server, also on PATCH when `amount` changes). `ownerId`, `currency`, `baseAmount` are never accepted from the request.
 
+### groupFunds
+```js
+{ $jsonSchema: {
+  bsonType: 'object', additionalProperties: false,
+  required: ['_id', 'tripId', 'holderId', 'status', 'contributions', 'createdBy', 'createdAt'],
+  properties: {
+    _id: id, tripId: id, holderId: id,
+    targetPerMember: positiveMoney,
+    status: { enum: ['open', 'closed'] },
+    contributions: { bsonType: 'array', maxItems: 500, items: {
+      bsonType: 'object', additionalProperties: false,
+      required: ['_id', 'memberId', 'amount', 'recordedBy', 'createdAt'],
+      properties: {
+        _id: id, memberId: id, amount: positiveMoney,
+        note: { bsonType: 'string', minLength: 1, maxLength: 200 },
+        recordedBy: id, createdAt: { bsonType: 'date' },
+      },
+    } },
+    createdBy: id, createdAt: { bsonType: 'date' },
+    closedAt: { bsonType: 'date' }, closedBy: id,
+  },
+  oneOf: [
+    { properties: { status: { enum: ['open'] } },
+      not: { anyOf: [{ required: ['closedAt'] }, { required: ['closedBy'] }] } },
+    { properties: { status: { enum: ['closed'] } }, required: ['closedAt', 'closedBy'] },
+  ],
+} }
+```
+App-only rules: `holderId` (B48, B49) and a new contribution's `memberId` (B51) are `active` Members of the trip, else `400 unknown_member`. `note` is trimmed, and not stored when blank. `recordedBy`, `createdBy`, `closedBy` and every date come from the server.
+
+### Applying the Group Fund change
+
+No migration. On start, `ensureSchema` creates `groupFunds` with its validator and index, and runs `collMod` on `expenses` with the new validator. Existing Expenses stay valid because `fromGroupFund` is optional, and absent means "paid by a Member". Rolling back to older code after Fund Expenses exist is not safe: it would credit the Holder with their full amounts, and its validator would reject edits to them.
+
 ## 5. Write paths
 
 Transactions need a replica set (standalone `mongod` does not support them). None of the paths below **requires** one; where a transaction would add safety it is noted. For tests that do want one, `mongodb-memory-server` offers `MongoMemoryReplSet`.
@@ -825,19 +903,21 @@ Use `findOneAndUpdate(..., { returnDocument: 'after' })` to return the new Settl
 ### 5.4 Delete Member (B6)
 
 1. Owner only; cannot remove the last `owner` (→ 409; check `members.countDocuments({ tripId, role: 'owner', status: 'active' })`).
-2. Compute the Member's **Outstanding** (section 6). ≠ 0 → **409** (API.md proposal; SPEC open item).
-3. Outstanding = 0 but the Member is still referenced (`expenses` with `payerId` or `shares.memberId`, or any `settlements` row) → **proposed**: soft remove — `updateOne({ _id, tripId, status: 'active' }, { $set: { status: 'removed' } })`. The Member disappears from A4 / auth but old Expenses still show the name. *(Open question.)*
+2. Compute the Member's **Outstanding** (section 6). ≠ 0 → **409** (API.md proposal; SPEC open item). A closed Group Fund is already part of Outstanding.
+   - Then any `settlements` row of the trip with `status: 'sent'` and `fromId` or `toId` = the Member → `409 settlement_unconfirmed` (uses the Settlements already read for the balance; `sent` is not in Outstanding, so Outstanding can be 0 while money is in flight; APP-32). B33 confirm is never blocked.
+   - Then, only while the Group Fund is **open**: the Member is `holderId` → `409 group_fund_holder`; their position (section 6) ≠ 0 → `409 group_fund_not_settled`.
+3. Outstanding = 0 but the Member is still referenced (`expenses` with `payerId` or `shares.memberId`, any `settlements` row, or the Group Fund, open or closed: `groupFunds.findOne({ tripId, $or: [{ holderId: memberId }, { 'contributions.memberId': memberId }] })`) → **proposed**: soft remove — `updateOne({ _id, tripId, status: 'active' }, { $set: { status: 'removed' } })`. The Member disappears from A4 / auth but old Expenses still show the name. *(Open question.)*
 4. Not referenced anywhere → hard `deleteOne`; also `deleteMany` their personal checklist items, `$unset` `assigneeId` on group items, and `personalExpenses.deleteMany({ tripId, ownerId: memberId })` (uses `personalExpenses_trip_owner_date`). Personal Expenses do **not** count as "referenced" in step 3 — they are private and have no money link to anyone.
    - Order: delete the Member first, then the cleanups. A crash in between leaves records whose `ownerId` matches no Member — nobody can read them (every read filters on the Current Member), and re-running B6 / the orphan sweep (5.5) removes them. No transaction.
    - Soft-removed Members (step 3) keep their Personal Expenses; nobody can see them, and they go with the trip (see Open questions).
 
-Race: an Expense can be added for this Member between step 2 and step 3/4. Acceptable at this scale; if it matters, run steps 2–4 in a transaction (replica set) or re-check after writing. Removing a Member never touches Expenses.
+Race: an Expense or a contribution can be added for this Member, or they can be made Fund Holder, between step 2 and step 3/4. After a hard delete, the balance code then meets an id with no Member. Acceptable at this scale; if it matters, run steps 2–4 in a transaction (replica set) or re-check after writing. Removing a Member never touches Expenses.
 
 ### 5.5 Delete Trip (B3)
 
 1. Owner only.
 2. `trips.deleteOne({ _id: tripId })` first — from now on every endpoint returns 404 because the trip lookup fails.
-3. `deleteMany({ tripId })` on `members`, `invites`, `places`, `planItems`, `expenses`, `settlements`, `personalExpenses`, `checklistItems`, `activities`, `documents` (each uses its `tripId`-leading index).
+3. `deleteMany({ tripId })` on `members`, `invites`, `places`, `planItems`, `expenses`, `settlements`, `groupFunds`, `personalExpenses`, `checklistItems`, `activities`, `documents` (each uses its `tripId`-leading index).
 4. Delete the files of the removed `documents` and the `photos` embedded in the removed `places`, `expenses` and `personalExpenses` from object storage (collect the `fileKey`s before step 3).
 
 `tags` are owned by Users and are **not** deleted. No transaction (could be large); every step is idempotent, so a crash is fixed by re-running, and a periodic "orphans whose `tripId` has no trip" sweep is a safety net.
@@ -851,26 +931,113 @@ Race: an Expense can be added for this Member between step 2 and step 3/4. Accep
 | Personal Expense (B47) / hard-removed Member (B6) | delete the `photos` files of the removed records from object storage |
 | Document (B14) | `planItems.updateMany({ tripId, docIds: docId }, { $pull: { docIds: docId } })`; slip in use by an Expense/Settlement → proposed 409 (open question); then delete the file |
 
+### 5.7 Group Fund (A18, B48–B54) and Fund Expenses (B29, B30)
+
+Every B49–B54 call:
+
+1. `groupFunds.findOne({ tripId })` → none → `404 group_fund_not_found`.
+2. Current Member is neither `holderId` nor an `owner` → `403 forbidden`.
+3. **One** conditional write. The filter always starts with `{ _id: groupFund._id, tripId }`, plus the extra filter below. Use `returnDocument: 'after'`.
+4. Nothing matched → re-read `{ _id: groupFund._id, tripId }` once. Gone → `404 group_fund_not_found`; otherwise the error below, in the order given.
+
+| # | Extra filter | Write | Nothing matched |
+| --- | --- | --- | --- |
+| B48 create | — | `insertOne({ …, status: 'open', contributions: [] })` | E11000 on `groupFunds_trip` → `409 group_fund_exists` |
+| B49 target only | — (open or closed) | `$set: { targetPerMember }`, or `$unset` for `null` | — |
+| B49 Holder changes | `holderId: groupFund.holderId, 'contributions.0': { $exists: false }` | `$set: { holderId }`, with any target change in the same update | `409 group_fund_in_use` |
+| B50 delete | `'contributions.0': { $exists: false }` (open or closed) | `findOneAndDelete` | `409 group_fund_in_use` |
+| B51 add contribution | `status: 'open', 'contributions.499': { $exists: false }` | `$push: { contributions }` | closed → `409 group_fund_closed`; else `409 contribution_limit` |
+| B52 delete contribution | `status: 'open', 'contributions._id': contributionId` | `$pull: { contributions: { _id: contributionId } }` | closed → `409 group_fund_closed`; else `404 contribution_not_found` (before the write: the contribution's Member has status `removed` → `409 member_removed`) |
+| B53 close | `status: 'open'` | `$set: { status: 'closed', closedAt: now, closedBy: me }` | `409 group_fund_closed` |
+| B54 reopen | `status: 'closed'` | `$set: { status: 'open' }, $unset: { closedAt: '', closedBy: '' }` | `409 group_fund_open` |
+
+**B49 Holder change and B50: "not in use".** Contributions are checked inside the write's filter, so they cannot race. Fund Expenses are in another collection, so immediately before the write also run
+
+```js
+expenses.findOne({ tripId, fromGroupFund: true }, { projection: { _id: 1 } })   // expenses_trip_date prefix; found → 409 group_fund_in_use
+```
+
+In B49 this applies only when `holderId` is sent and differs from the stored one; sending the current Holder is not a change.
+
+**B52: removed Member.** Check on the Group Fund already read, in this order: closed → `409 group_fund_closed`; no such contribution → `404 contribution_not_found`; then
+
+```js
+members.findOne({ _id: contribution.memberId, tripId, status: 'removed' }, { projection: { _id: 1 } })   // found → 409 member_removed
+```
+
+A contribution whose Member document no longer exists (the B6 race below) can still be deleted, which repairs it.
+
+**B54: Holder removed, or settled after closing.** After step 2, a Group Fund that is not closed → `409 group_fund_open`, and a Holder with status `removed`, or with no Member document, → `409 group_fund_holder_removed` (`pending` is fine): `members.findOne({ _id: groupFund.holderId, tripId, status: { $ne: 'removed' } })` finds nothing. Then
+
+```js
+settlements.findOne({ tripId, createdAt: { $gte: groupFund.closedAt } }, { projection: { _id: 1 } })   // settlements_trip; found → 409 settled_after_close
+```
+
+Any status counts. `$gte`, so a tie in the same millisecond is refused. `GroupFundView.canReopen` = `status === 'closed'`, the Holder check passes, and this query finds nothing.
+
+**B29 / B30: `fromGroupFund`.** `payerId`, `fromGroupFund` and `shares` are always written in the same operation.
+
+| Request | Stored Expense | Result |
+| --- | --- | --- |
+| B29 `true`, or B30 `true` on an Expense not on the Group Fund | — | Read the Group Fund: none → `400 group_fund_not_found`; closed → `409 group_fund_closed`. Store `fromGroupFund: true`, `payerId = groupFund.holderId` |
+| B30 `true` or key missing | on the Group Fund | Stays on it, whether open or closed. `payerId = groupFund?.holderId ?? existing.payerId` |
+| B30 `false` | on the Group Fund | `body.payerId` missing → `400 payer_required`. Otherwise `$unset fromGroupFund` and store `body.payerId`, checked as an active Member like any payer |
+| `false` or key missing | not on it / new | A normal Expense; never store `false` |
+
+- Set `payerId` **before** calling `split`: the leftover satang goes to the payer when they share.
+- The Holder is exempt from the "payer is an active Member" check. They can be `pending` (an Unclaimed Holder whose Claim waits for approval). Sharers are checked as usual.
+- `payerId` stays required in the B29 body; its value is ignored when `fromGroupFund` is `true`.
+- Add `fromGroupFund` to `OPTIONAL_FIELDS` in `expense.service.ts`, otherwise `false` on B30 never removes the key.
+
+**Races that remain without a transaction** (all accepted):
+
+| Race | Result |
+| --- | --- |
+| Fund Expense saved between the `expenses` check and the write of **B50** | An Expense with `fromGroupFund` and no Group Fund. Net Balances and the zero sum are unaffected, but nobody is credited for the money. It stays in the list; creating a Group Fund again picks it up, or B30 moves it to a Member. Code must accept `fromGroupFund` with `groupFund = null` |
+| The same with a **B49** Holder change | `payerId` still names the old Holder. The money rules use `groupFund.holderId`, never `payerId`, so the new Holder gets the settlement effect. The next B30 rewrites `payerId` |
+| Fund Expense saved while **B53** closes | It lands on a closed Group Fund. Outstanding is computed from it on the next read, exactly as when a Fund Expense is edited after closing |
+| Settlement reported (B32) while **B54** reopens | A Settlement based on the closed Group Fund can exist beside an open one. Outstanding leaves the Group Fund out until it is closed again, and is then right. B32's re-check after its insert catches some cases |
+| Member removed (B6) while being made Holder or given a contribution | Same as an Expense added during B6 (5.4) |
+| Member removed (B6) between the status check and the write of **B52** or **B54** | A removed Member with a position, or an open Group Fund with a removed Holder, which an owner can still manage |
+
+Closing the first two needs a transaction in which B29/B30 also write the Group Fund document (replica set), or a stored Expense counter. Neither is worth it for a window of milliseconds on a Group Fund nobody has used yet.
+
 ## 6. Balance computation
 
 Nothing derived is stored. `personalExpenses` is **never read** here (nor by Summary / A2 / B9): Personal Expenses do not affect group money. The personal header card ("ทริปนี้ฉันใช้") = my `share` from A14 + Σ `baseAmount` of my B44 rows, summed in the frontend.
 
 Definitions from `CONTEXT.md`:
-- Net Balance(m) = Σ `amount` of Expenses where `payerId = m` − Σ `shares.amount` where `shares.memberId = m`.
-- Outstanding(m) = Net(m) + Σ confirmed Settlements `fromId = m` − Σ confirmed Settlements `toId = m`.
+- paid(m) = Σ `amount` of Expenses **without `fromGroupFund`** where `payerId = m` + Σ m's own `shares.amount` in Expenses **with `fromGroupFund`**.
+- Net Balance(m) = paid(m) − Σ `shares.amount` where `shares.memberId = m` (all Expenses). A Fund Expense adds the same figure to both sides, so it changes nobody's Net Balance.
+- Group Fund balance = Σ `contributions.amount` − Σ `amount` of Fund Expenses. May be negative.
+- Position(m) = Σ m's contributions − Σ m's Shares in Fund Expenses.
+- Settlement effect(m) = Position(m); for `groupFund.holderId`, Position − Group Fund balance. Effects sum to 0, because Positions sum to the Group Fund balance.
+- Outstanding(m) = Net(m) + Σ confirmed Settlements `fromId = m` − Σ confirmed Settlements `toId = m` + Settlement effect(m) **if the Group Fund is `closed`**. No Group Fund, or an open one, adds nothing.
 - Suggested Transfers = greedy match of Outstanding debtors to creditors (fewest transfers).
 
 **Recommended: app code**, reusing the tested `src/domain/money` (`balance`, `settle`):
 
 ```js
-const [members, expenses, settlements] = await Promise.all([
-  members.find({ tripId, status: { $ne: 'removed' } }).toArray(),                          // members_trip
-  expenses.find({ tripId }, { projection: { payerId: 1, amount: 1, shares: 1 } }).toArray(), // expenses_trip_date prefix
+const [members, expenses, settlements, groupFund] = await Promise.all([
+  members.find({ tripId }).toArray(),          // members_trip; all statuses, old records may name removed Members
+  expenses.find({ tripId }, { projection: { payerId: 1, amount: 1, shares: 1, fromGroupFund: 1 } }).toArray(), // expenses_trip_date prefix
   settlements.find({ tripId }).toArray(),                                                    // settlements_trip
+  groupFunds.findOne({ tripId }),                                                               // groupFunds_trip; null = no Group Fund
 ]);
 ```
 
-Cost: 3 indexed reads; ≤ 500 expenses × ~300 B projected ≈ 150 KB worst case; O(expenses + members) in memory. One code path for the Summary, SettleUp, Trips card and B6 check, and it is the same code the Tokyo-number tests cover.
+**The `expenses` projection must include `fromGroupFund`.** Without it every Fund Expense looks like a normal one and the Holder is silently credited with its full amount in A2 and B6, while A14 (which reads whole Expenses) stays right.
+
+Check figures: A, B, C, D put in ฿3,000 each, A is the Holder, equal split.
+
+| Spent | Group Fund balance | Each Position | Effect on A | Effect on B, C, D | Sum |
+| --- | --- | --- | --- | --- | --- |
+| ฿10,000 | ฿2,000 | +฿500 | 500 − 2,000 = −฿1,500 | +฿500 each | 0 |
+| ฿13,200 | −฿1,200 | −฿300 | −300 + 1,200 = +฿900 | −฿300 each | 0 |
+
+Contributions never enter `total`, the categories or the budget; Fund Expenses do, like any Expense.
+
+Cost: 4 indexed reads; ≤ 500 expenses × ~300 B projected ≈ 150 KB worst case; O(expenses + members) in memory. One code path for the Summary, SettleUp, Trips card and B6 check, and it is the same code the Tokyo-number tests cover.
 
 - **A2** (Trips page) runs this per trip the User is in (typically < 20, and past trips could be limited to the visible tab).
 - **B9** (JoinTrip: per Unclaimed Member, expense count and total) uses the same expense read.
@@ -881,14 +1048,17 @@ Cost: 3 indexed reads; ≤ 500 expenses × ~300 B projected ≈ 150 KB worst cas
 expenses.aggregate([
   { $match: { tripId } },                                                   // expenses_trip_date
   { $project: { rows: { $concatArrays: [
-      [ { memberId: '$payerId', paid: '$amount', share: 0 } ],
-      { $map: { input: '$shares', as: 's', in: { memberId: '$$s.memberId', paid: 0, share: '$$s.amount' } } },
+      { $cond: [{ $eq: ['$fromGroupFund', true] }, [], [ { memberId: '$payerId', paid: '$amount', share: 0 } ]] },
+      { $map: { input: '$shares', as: 's', in: {
+          memberId: '$$s.memberId', share: '$$s.amount',
+          paid: { $cond: [{ $eq: ['$fromGroupFund', true] }, '$$s.amount', 0] },
+      } } },
   ] } } },
   { $unwind: '$rows' },
   { $group: { _id: '$rows.memberId', paid: { $sum: '$rows.paid' }, share: { $sum: '$rows.share' } } },
 ]);
 ```
-plus a small `$group` on confirmed settlements. Suggested Transfers stay in app code either way. Not needed now.
+plus a small `$group` on confirmed settlements. Positions need the Group Fund part separately: add a third summed field, `groupFundShare`, equal to `paid` in the `$map` branch and 0 in the payer branch. Suggested Transfers stay in app code either way. Not needed now.
 
 ## 7. Differences from SPEC / frontend types
 
@@ -907,6 +1077,8 @@ plus a small `$group` on confirmed settlements. Suggested Transfers stay in app 
 | `Invite` | separate model | separate collection with `_id = tripId` | 1:1; token lookup |
 | `PersonalExpense` | not yet in SPEC data model / `types.ts` (being added, see `wondrous-dancing-torvalds.md`) | `personalExpenses` collection (2.13) | new feature |
 | Personal Expense endpoint numbers | plan file says B39–B42 | **B44–B47** here | B39–B43 are already used in API.md (activity read, OAuth start/callback, logout, dev login) |
+| `GroupFund` | not yet in SPEC (added by task 2.17 of `docs/group-fund.md`) | `groupFunds` collection (2.15), contributions embedded | new feature |
+| `Expense.fromGroupFund` | not yet in SPEC (task 2.17) | optional, only `true`; `payerId` then holds the Fund Holder | new feature |
 
 ### Proposed changes to SPEC
 
@@ -930,3 +1102,7 @@ plus a small `$group` on confirmed settlements. Suggested Transfers stay in app 
 10. **Multi-currency (SPEC open item)** — the schema already has `currency` and `baseAmount`; a future `rate` field would be added then.
 11. **Personal Expenses of a soft-removed Member** — kept (invisible to everyone) until the trip is deleted. Alternative: delete them at soft remove too, since their owner can no longer open the trip. **Decided (2026-11-13): keep** — if soft removal is ever reversed, the Member gets them back.
 12. **Trip dates shrink (B2)** — existing Personal Expenses (like Expenses) may then fall outside the trip. **Decided (2026-11-13): allow**; only new writes are checked.
+13. **Reopening a Group Fund whose Holder was removed** — **decided (2026-12-03): refuse**, `409 group_fund_holder_removed` (5.7).
+14. **Deleting a contribution of a removed Member** (B52) — **decided (2026-12-03): refuse**, `409 member_removed` (5.7).
+16. **Editing or deleting an old Expense that changes a removed Member's figure** (B30 / B31, APP-29) — **decided (2026-12-04): refuse**, `409 member_removed` (see the removed Members note in 3.x Expense). Everything else stays editable.
+15. **`fromGroupFund: false` without `payerId`** (B30) — **decided (2026-12-03): `400 payer_required`** (5.7).

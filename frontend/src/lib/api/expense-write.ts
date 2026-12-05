@@ -2,11 +2,11 @@
  * Expense writes shared by the expense actions and the hotel actions. Not a
  * "use server" file: these are helpers called inside an action, never endpoints.
  */
-import { checkExpenseDraft, type ExpenseDraft } from "@/lib/expense-draft";
+import { checkExpenseDraft, groupFundBody, type ExpenseDraft } from "@/lib/expense-draft";
 import { stayExpenseDraft } from "@/lib/stay-expense";
 import { deleteDocumentQuietly, slipFile, uploadSlip } from "./documents";
 import { actionError, apiFetch, tripPath } from "./http";
-import { getMembers, getTrip } from "./queries";
+import { getMembers, getMembersIncludingRemoved, getTrip } from "./queries";
 import type { Expense, ID, Member, Place, PlaceStay, Trip } from "./types";
 
 /** B29/B30 share input: `equal` → who, `amount` → how much, `shares` → how many parts. The backend resolves amounts. */
@@ -32,13 +32,14 @@ export async function writeExpense(
   expenseId: ID | null,
   draft: ExpenseDraft,
   slipForm?: FormData | null,
-): Promise<{ error: string } | { expense: Expense; trip: Trip }> {
+): Promise<{ error: string; code?: string } | { expense: Expense; trip: Trip }> {
   const file = slipFile(slipForm);
   if (file) draft = { ...draft, slip: { name: file.name, mime: file.type, size: file.size } };
 
   let uploaded: ID | null = null;
   try {
-    const [trip, members] = await Promise.all([getTrip(tripId), getMembers(tripId)]);
+    // Removed Members are included: an old Expense can still name one, and the backend decides whether that is allowed.
+    const [trip, members] = await Promise.all([getTrip(tripId), getMembersIncludingRemoved(tripId)]);
     if (!trip) return { error: "ไม่พบทริปนี้" };
     const checked = checkExpenseDraft(draft, members.map((m) => m.id), trip);
     if (!checked.ok) return { error: checked.error };
@@ -49,6 +50,7 @@ export async function writeExpense(
       title: checked.title,
       category: draft.category,
       payerId: draft.payerId,
+      ...groupFundBody(draft, expenseId !== null),
       method: draft.method,
       amount: draft.amount,
       date: draft.date,
@@ -74,7 +76,8 @@ export async function writeExpense(
     return { expense, trip };
   } catch (e) {
     if (uploaded) await deleteDocumentQuietly(tripId, uploaded);
-    return { error: actionError(e).error };
+    const { error, code } = actionError(e);
+    return { error, code };
   }
 }
 

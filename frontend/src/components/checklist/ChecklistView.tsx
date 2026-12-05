@@ -38,7 +38,10 @@ interface ChecklistViewProps {
   tripId: ID;
   scope: ChecklistScope;
   groups: { category: string; items: ChecklistRow[] }[];
+  /** Current Members: the assignee picker. */
   people: ChecklistPerson[];
+  /** Removed Members who may still be an item's assignee: shown by name (` (ออกแล้ว)`), never offered in the picker. */
+  removedPeople?: ChecklistPerson[];
   suggestions: string[];
   canAdd: boolean;
 }
@@ -59,7 +62,7 @@ function ErrorText({ children }: { children: string }) {
 }
 
 /** Rows, suggestions and the add bar of one checklist scope. */
-export function ChecklistView({ tripId, scope, groups, people, suggestions, canAdd }: ChecklistViewProps) {
+export function ChecklistView({ tripId, scope, groups, people, removedPeople = [], suggestions, canAdd }: ChecklistViewProps) {
   const inputId = useId();
   const categoryInputId = useId();
   const dateInputId = useId();
@@ -82,7 +85,7 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
   const [removing, setRemoving] = useState<ChecklistRow | null>(null);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
-  const byId = new Map(people.map((p) => [p.id, p]));
+  const byId = new Map([...people, ...removedPeople].map((p) => [p.id, p]));
 
   const run = (fn: () => Promise<{ error: string } | null>, after?: () => void) =>
     startTransition(async () => {
@@ -197,7 +200,7 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
                           disabled={!it.canEdit || pending}
                           onClick={() => setAssigning(it)}
                           aria-label={`คนรับผิดชอบ: ${who?.name ?? "ยังไม่มีคนรับ"}${it.canEdit ? " แตะเพื่อเปลี่ยน" : ""}`}
-                          className="relative flex min-h-9 max-w-[120px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface py-0 pr-2 pl-1 text-xs font-semibold text-ink-subtle before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:border-ink-muted disabled:cursor-default disabled:hover:border-line"
+                          className="relative flex min-h-9 max-w-[140px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface py-0 pr-2 pl-1 text-xs font-semibold text-ink-subtle before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:border-ink-muted disabled:cursor-default disabled:hover:border-line"
                         >
                           {who ? (
                             <Avatar name={who.name} color={who.color} src={who.avatarUrl} size="xs" />
@@ -206,7 +209,7 @@ export function ChecklistView({ tripId, scope, groups, people, suggestions, canA
                               ?
                             </span>
                           )}
-                          <span className="min-w-0 truncate">{who?.name ?? "ใครรับ?"}</span>
+                          <span className="line-clamp-2 min-w-0 text-left leading-tight [overflow-wrap:anywhere]">{who?.name ?? "ใครรับ?"}</span>
                         </button>
                       ) : null}
                       {it.canEdit ? (

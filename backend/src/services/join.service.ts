@@ -42,7 +42,7 @@ export async function preview(token: string): Promise<JoinPreview> {
     trip,
     requireApproval: invite.requireApproval,
     members: unclaimed.map((m) => {
-      const linked = expenses.filter((e) => e.payerId === m._id || e.shares.some((s) => s.memberId === m._id));
+      const linked = expenses.filter((e) => (!e.fromGroupFund && e.payerId === m._id) || e.shares.some((s) => s.memberId === m._id));
       const total = linked.reduce((sum, e) => sum + e.shares.filter((s) => s.memberId === m._id).reduce((a, s) => a + s.amount, 0), 0);
       return { member: m, expenseCount: linked.length, total };
     }),

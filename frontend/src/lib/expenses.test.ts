@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSeed, memberId, TRIP_IDS } from "@/test/fixtures/seed";
 import { outstandingBalances } from "@/lib/money/balance";
 import { suggestTransfers } from "@/lib/money/settle";
-import { categoryTotals, equalShareAmount, expenseEditHint, groupExpensesByDay, personalTotals, shareBreakdown, shareCaption, suggestedRow, transferRows, unreadCount } from "./expenses";
+import { categoryTotals, equalShareAmount, expenseEditHint, groupExpensesByDay, personalTotals, shareBreakdown, shareCaption, suggestedRow, transferRows, confirmWaitingFirst, unreadCount } from "./expenses";
 
 const seed = createSeed(new Date("2026-11-11T10:00:00Z"));
 const T = TRIP_IDS.tokyo;
@@ -136,7 +136,7 @@ describe("transferRows", () => {
   it("shows Mint cleared, Beam waiting, Ploy to pay (Summary mockup)", () => {
     const members = seed.members.filter((x) => x.tripId === T).map((x) => x.id);
     const settlements = seed.settlements.filter((s) => s.tripId === T);
-    const suggested = suggestTransfers(outstandingBalances(members, expenses, settlements)).map((t) => ({
+    const suggested = suggestTransfers(outstandingBalances(members, expenses, settlements, null)).map((t) => ({
       ...t,
       sentAmount: settlements.find((s) => s.fromId === t.fromId && s.toId === t.toId && s.status === "sent")?.amount ?? null,
     }));
@@ -158,6 +158,94 @@ describe("transferRows", () => {
   it("has no waiting row when the full amount is reported", () => {
     const rows = transferRows(["eva", "adam"], [], [{ fromId: "eva", toId: "adam", amount: 65_000, sentAmount: 65_000 }]);
     expect(rows.map((r) => r.status)).toEqual(["sent"]);
+  });
+});
+
+describe("transferRows with a sent Settlement (APP-31)", () => {
+  const order = ["a", "b", "e"];
+  const sentEA = { id: "s1", fromId: "e", toId: "a", amount: 10_000, status: "sent" as const };
+  const rowsOf = (rows: ReturnType<typeof transferRows>) => rows.map((r) => [r.fromId, r.toId, r.amount, r.status, r.staleReport ?? false]);
+
+  it("lists the sent report when its pair is no longer suggested", () => {
+    const rows = transferRows(order, [sentEA], [{ fromId: "a", toId: "b", amount: 20_000, sentAmount: null }]);
+    expect(rowsOf(rows)).toEqual([
+      ["a", "b", 20_000, "pending", false],
+      ["e", "a", 10_000, "sent", true],
+    ]);
+    expect(confirmWaitingFirst(rows)).toBe(true);
+  });
+
+  it("lists it when the suggested direction is now reversed, with its own amount", () => {
+    const rows = transferRows(order, [sentEA], [{ fromId: "a", toId: "e", amount: 30_000, sentAmount: null }]);
+    expect(rowsOf(rows)).toEqual([
+      ["a", "e", 30_000, "pending", false],
+      ["e", "a", 10_000, "sent", true],
+    ]);
+  });
+
+  it("lists it when there are no suggestions at all, and not 'confirm first' without something to pay", () => {
+    const rows = transferRows(order, [sentEA], []);
+    expect(rowsOf(rows)).toEqual([["e", "a", 10_000, "sent", true]]);
+    expect(confirmWaitingFirst(rows)).toBe(false);
+  });
+
+  it("lists it when the other person is not in the member order (removed)", () => {
+    expect(transferRows(["a"], [sentEA], [])).toHaveLength(1);
+  });
+
+  it("shows a still-suggested pair once, full report", () => {
+    const rows = transferRows(order, [sentEA], [{ fromId: "e", toId: "a", amount: 10_000, sentAmount: 10_000 }]);
+    expect(rowsOf(rows)).toEqual([["e", "a", 10_000, "sent", false]]);
+    expect(confirmWaitingFirst(rows)).toBe(false);
+  });
+
+  it("shows a still-suggested pair once, partial report with its waiting row", () => {
+    const rows = transferRows(order, [sentEA], [{ fromId: "e", toId: "a", amount: 25_000, sentAmount: 10_000 }]);
+    expect(rowsOf(rows)).toEqual([
+      ["e", "a", 10_000, "sent", false],
+      ["e", "a", 15_000, "waiting", false],
+    ]);
+  });
+
+  describe("confirm-first when a report is over the current suggestion (APP-35)", () => {
+    const other = { fromId: "e", toId: "b", amount: 20_000, sentAmount: null };
+    it("shows the line when the report is more than the suggestion and another transfer is pending", () => {
+      const rows = transferRows(order, [{ ...sentEA, amount: 50_000 }], [{ fromId: "e", toId: "a", amount: 10_000, sentAmount: 50_000 }, other]);
+      expect(rowsOf(rows)).toEqual([
+        ["e", "a", 50_000, "sent", true],
+        ["e", "b", 20_000, "pending", false],
+      ]);
+      expect(confirmWaitingFirst(rows)).toBe(true);
+    });
+    it("no line when the report equals the suggestion", () => {
+      const rows = transferRows(order, [sentEA], [{ fromId: "e", toId: "a", amount: 10_000, sentAmount: 10_000 }, other]);
+      expect(confirmWaitingFirst(rows)).toBe(false);
+    });
+    it("no line when the report is partial", () => {
+      const rows = transferRows(order, [sentEA], [{ fromId: "e", toId: "a", amount: 25_000, sentAmount: 10_000 }, other]);
+      expect(confirmWaitingFirst(rows)).toBe(false);
+    });
+    it("no line when the report is over but no transfer is pending", () => {
+      const rows = transferRows(order, [{ ...sentEA, amount: 50_000 }], [{ fromId: "e", toId: "a", amount: 10_000, sentAmount: 50_000 }]);
+      expect(rowsOf(rows)).toEqual([["e", "a", 50_000, "sent", true]]);
+      expect(confirmWaitingFirst(rows)).toBe(false);
+    });
+  });
+
+  it("does not duplicate when the suggestion lacks sentAmount but the Settlement is sent", () => {
+    const rows = transferRows(order, [sentEA], [{ fromId: "e", toId: "a", amount: 25_000, sentAmount: null }]);
+    expect(rows.filter((r) => r.status === "sent")).toHaveLength(1);
+  });
+
+  it("lists each sent Settlement once, next to confirmed ones", () => {
+    const sentBA = { id: "s2", fromId: "b", toId: "a", amount: 5_000, status: "sent" as const };
+    const done = { id: "s3", fromId: "e", toId: "b", amount: 7_000, status: "confirmed" as const };
+    const rows = transferRows(order, [done, sentBA, sentEA], []);
+    expect(rowsOf(rows)).toEqual([
+      ["b", "a", 5_000, "sent", true],
+      ["e", "b", 7_000, "confirmed", false],
+      ["e", "a", 10_000, "sent", true],
+    ]);
   });
 });
 

@@ -14,7 +14,7 @@ function applyTransfers(balances: Record<string, number>, transfers: SuggestedTr
 
 describe("suggestTransfers", () => {
   it("settles the Tokyo trip from Outstanding with two transfers to Act", () => {
-    const out = outstandingBalances(tokyoMembers, tokyoExpenses, tokyoSettlements);
+    const out = outstandingBalances(tokyoMembers, tokyoExpenses, tokyoSettlements, null);
     const transfers = suggestTransfers(out);
     expect(transfers).toEqual([
       { fromId: "beam", toId: "act", amount: 580000 },
@@ -24,7 +24,7 @@ describe("suggestTransfers", () => {
   });
 
   it("settles the Tokyo Net Balance (no settlements) in at most n − 1 transfers", () => {
-    const out = outstandingBalances(tokyoMembers, tokyoExpenses, []);
+    const out = outstandingBalances(tokyoMembers, tokyoExpenses, [], null);
     const transfers = suggestTransfers(out);
     expect(transfers.length).toBeLessThanOrEqual(tokyoMembers.length - 1);
     expect(transfers.reduce((s, t) => s + t.amount, 0)).toBe(1405000);

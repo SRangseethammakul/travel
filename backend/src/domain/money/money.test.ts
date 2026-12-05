@@ -94,7 +94,7 @@ describe("Tokyo trip balances", () => {
   });
 
   it("Outstanding: Act +10,950 · Mint 0 · Beam −5,800 · Ploy −5,150 (sent does not count)", () => {
-    expect(outstandingBalances(all, tokyoExpenses, tokyoSettlements)).toEqual({
+    expect(outstandingBalances(all, tokyoExpenses, tokyoSettlements, null)).toEqual({
       act: 1_095_000,
       mint: 0,
       beam: -580_000,
@@ -104,7 +104,7 @@ describe("Tokyo trip balances", () => {
 
   it("counts a Settlement once it is confirmed", () => {
     const confirmed = tokyoSettlements.map((s) => ({ ...s, status: "confirmed" as const }));
-    expect(outstandingBalances(all, tokyoExpenses, confirmed)).toEqual({ act: 515_000, mint: 0, beam: 0, ploy: -515_000 });
+    expect(outstandingBalances(all, tokyoExpenses, confirmed, null)).toEqual({ act: 515_000, mint: 0, beam: 0, ploy: -515_000 });
   });
 
   it("rejects unknown members", () => {
@@ -123,7 +123,7 @@ function apply(balances: Record<string, number>, transfers: SuggestedTransfer[])
 
 describe("suggestTransfers", () => {
   it("Tokyo: Beam → Act ฿5,800 and Ploy → Act ฿5,150", () => {
-    const out = outstandingBalances(all, tokyoExpenses, tokyoSettlements);
+    const out = outstandingBalances(all, tokyoExpenses, tokyoSettlements, null);
     const transfers = suggestTransfers(out);
     expect(transfers).toEqual([
       { fromId: "beam", toId: "act", amount: 580_000 },

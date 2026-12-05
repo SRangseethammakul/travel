@@ -61,6 +61,29 @@ describe("schema validators", () => {
     await expectRejected(raw("settlements").insertOne(s));
   });
 
+  it("reject fromGroupFund false or null on an Expense, accept true", async () => {
+    const base = seedData.expenses[0]!;
+    await expectRejected(raw("expenses").insertOne({ ...base, _id: "kf-false", fromGroupFund: false }));
+    await expectRejected(raw("expenses").insertOne({ ...base, _id: "kf-null", fromGroupFund: null }));
+    await raw("expenses").insertOne({ ...base, _id: "kf-true", fromGroupFund: true });
+  });
+
+  it("groupFunds: closed needs closedAt/closedBy, open must not have them, max 500 contributions, one per trip", async () => {
+    const now = new Date();
+    const k = { _id: "k1", tripId: "t-k", holderId: "m1", status: "open", contributions: [], createdBy: "m1", createdAt: now };
+    await expectRejected(raw("groupFunds").insertOne({ ...k, _id: "k-closed", status: "closed" }));
+    await expectRejected(raw("groupFunds").insertOne({ ...k, _id: "k-open-closedAt", closedAt: now, closedBy: "m1" }));
+    await expectRejected(raw("groupFunds").insertOne({ ...k, _id: "k-zero", contributions: [{ _id: "c", memberId: "m1", amount: 0, recordedBy: "m1", createdAt: now }] }));
+    const many = Array.from({ length: 501 }, (_, i) => ({ _id: `c${i}`, memberId: "m1", amount: 1, recordedBy: "m1", createdAt: now }));
+    await expectRejected(raw("groupFunds").insertOne({ ...k, _id: "k-many", contributions: many }));
+    await expectRejected(raw("groupFunds").insertOne({ ...k, _id: "k-null-target", targetPerMember: null }));
+    await raw("groupFunds").insertOne(k);
+    const dup = await raw("groupFunds").insertOne({ ...k, _id: "k2" }).then(() => null, (e: unknown) => e);
+    expect((dup as MongoServerError).code).toBe(11000);
+    await raw("groupFunds").deleteMany({ tripId: "t-k" });
+    await raw("expenses").deleteMany({ _id: "kf-true" });
+  });
+
   it("reject unknown fields", async () => {
     await expectRejected(raw("users").insertOne({ ...seedData.users[0]!, _id: "typo", nmae: "x" }));
   });
@@ -82,6 +105,7 @@ describe("indexes", () => {
       "personalExpenses_trip_owner_date",
       "settlements_trip",
       "settlements_open_pair",
+      "groupFunds_trip",
       "checklist_trip_scope_owner",
       "activities_trip_created",
       "activities_trip_type_created",

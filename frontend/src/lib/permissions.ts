@@ -4,7 +4,7 @@
  * SPEC "สิทธิ์": owner edits everything; editor adds expenses and edits/deletes
  * only the ones they created; viewer only views and reports transfers.
  */
-import type { Expense, Member, Settlement, TripBalances } from "@/lib/api/types";
+import type { Expense, GroupFund, Member, Settlement, TripBalances } from "@/lib/api/types";
 
 type Me = Pick<Member, "id" | "role">;
 
@@ -107,4 +107,17 @@ export function canDeletePlacePhoto(me: Me, photo: { uploadedBy: string }): bool
 /** Expense Photos on a group Expense: whoever may edit the Expense (owner, or the editor who created it). */
 export function canManageExpensePhotos(me: Me, expense: Pick<Expense, "createdBy">): boolean {
   return canEditExpense(me, expense);
+}
+
+/** Setting up the Group Fund (B48): owner and editor. */
+export function canCreateGroupFund(me: Me): boolean {
+  return me.role === "owner" || me.role === "editor";
+}
+
+/**
+ * Everything after it exists (target, Holder, contributions, close, reopen, delete):
+ * the Fund Holder in any role (a viewer too) or an owner. An editor who is not the Holder only pays from it.
+ */
+export function canManageGroupFund(me: Me, groupFund: Pick<GroupFund, "holderId">): boolean {
+  return me.role === "owner" || me.id === groupFund.holderId;
 }

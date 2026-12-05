@@ -183,3 +183,59 @@ Scope: backend working tree on branch `feat/checklist-due-date`, 2026-12-03 (unc
 Also checked: extra field next to `dueDate` → 400.
 
 **Not covered:** the live :4000 stack (not touched); the `$jsonSchema` validator on a bad `dueDate` is covered by `db/schema.test.ts`, not here; Template items and suggestions having no Due Date (existing default-item test only checks counts); overdue computation is frontend only.
+
+---
+
+## Group Fund (A18, B48–B54, B29/B30 `fromGroupFund`, B6; `docs/group-fund.md` phase 3)
+
+Scope: backend working tree on branch `feat/group-fund`, 2026-12-04 (uncommitted). Tests: `backend/src/qa/group-fund.qa.test.ts` (105 tests, own trip `qa-gf` in a throwaway memory database; figures worked out by hand from the "Test numbers" table). Live :4000 stack: read-only smoke only (health, Tokyo A18 `null`, outsider 404); nothing written there.
+
+Result: **104 pass, 1 fails on purpose** (GF-BUG-1). `npm run lint` and `npx tsc --noEmit` clean. Full `npm test`: 46 files, 1096 tests, 1095 pass, 1 fail (GF-BUG-1).
+
+| Task | Result | Covered by |
+| --- | --- | --- |
+| 3.1 permission matrix | pass | A18 for owner / editor / viewer (null, then the view), outsider 404, pending and removed Member 404, signed out 401. B48: owner and editor 201, viewer 403. B49–B54: editor who is not the Holder (even the creator) 403, other viewer 403, state unchanged afterwards; owner who is not the Holder, Holder editor and Holder viewer run the whole life cycle; no Group Fund yet → 404 `group_fund_not_found` |
+| 3.2 Test numbers | pass | Leftover (balance ฿2,000, position +฿500, A −฿1,500, B/C/D +฿500) and Short (−฿1,200, −฿300, A +฿900, B/C/D −฿300), open (Outstanding 0) and closed; view shape (`id`, no `targetPerMember` / `closedAt` / `closedBy` keys when absent, `null` target removes the key) |
+| 3.3 sum 0, A2 = A14 = summary | pass | `outstanding()` helper asserts all three agree and sum to 0 after each of ~12 steps (create, 4 contributions, Fund Expense, ฿400 Expense by B, close, edit, report, confirm, delete); figures match docs 5.3 / 5.4 |
+| 3.4 split modes | pass | equal with remainder (฿100.01 / 4), equal among 3, `amount` mode, `shares` weights 1:2:3 with remainder, `amount` mismatch → 400, a sharer who never contributed |
+| 3.5 payerId ignored, move on / off | pass | Holder stored on create and PATCH; missing `payerId` still 400; normal → fund → normal updates `spent`, `balance` and Outstanding each time; `payer_required`; missing key keeps state; `false` on a normal Expense is a no-op and never stored; editor rights unchanged |
+| 3.6 closed Group Fund | pass | new Fund Expense, moving one on, add / delete contribution → 409 `group_fund_closed`, nothing changes; existing Fund Expense edited (฿10,000 → ฿13,200 flips Leftover to Short) and deleted, balances recompute; keeping an Expense on a closed fund and taking it off both work; double close, reopen when open |
+| 3.7 overspending | pass | accepted, balance −฿3,000, effects hand-checked, close keeps Outstanding at 0 |
+| 3.8 validation | pass | amount 0 / negative / decimal / string / null / over ฿20,000,000 (exactly ฿20,000,000 accepted); other trip's Member, pending, removed and unknown Member → `unknown_member` on B48, B49 and B51; unknown keys; `targetPerMember` null / 0 / negative / decimal / string on B48; `group_fund_in_use`, `contribution_limit` (501st), `contribution_not_found`, `group_fund_exists`; Thai message and shape on every error; failed writes add no Activity |
+| 3.9 races | pass | 3 creates → [201, 409, 409] × 5 rounds; 3 closes → [200, 409, 409] × 5; contribution + close × 15 rounds: every 201 is in the fund, every 409 is not (both outcomes seen is not required); 4 parallel contributions all kept; double delete of one contribution → [200, 404] |
+| 3.10 reopen | pass | works with no new Settlement; refused with `settled_after_close` after a sent and after a confirmed one (`canReopen` false); a Settlement made before closing does not block; closing again gives a new `closedAt`; removed Holder `group_fund_holder_removed`, pending Holder fine |
+| 3.11 settle after closing | pass | Leftover (3 × ฿500 from A), Short (3 × ฿300 to A, viewer Ploy reports as payer) and closed + normal Expense: report and confirm every Suggested Transfer, sum 0 and agreement at each step, everyone ends at 0, no transfers left |
+| 3.12 removing a Member | pass | Holder → `group_fund_holder`; position ≠ 0 (contributed, or Share only) → `group_fund_not_settled`; position 0 with a past contribution → soft-removed, Σ rows still equal `contributed` / `spent`; contribution of a removed Member → `member_removed`; never involved → hard-deleted; after closing a non-zero Outstanding → `outstanding_not_zero`, settled Holder removable |
+| 3.13 Claim, delete trip | pass | Claim keeps the contribution and row; an Unclaimed Holder who is Claimed can manage the fund; close after Claim sums to 0; B9 preview counts a Fund Expense only for a sharer, at their Share; DELETE trip leaves no `groupFunds` document and another trip's stays; a new fund can be created after delete |
+| 3.14 privacy | pass | another trip's contribution id → 404 and untouched; a User only in Tokyo gets 404 on every route of this trip; Tokyo seed balances unchanged by this trip's fund; `fromGroupFund: true` in a trip with none → 400 even if another trip has one; another trip's Expense id on PATCH → 404 |
+| 3.15 contributions are not spending | pass | trip total, `byCategory`, admin `spent` unchanged by add / delete contribution, close, reopen; a Fund Expense counts like any Expense; A2 row unchanged by a contribution |
+| 3.16 regression | pass | full suite 1095 / 1096; the only failure is GF-BUG-1 below. Also Activity: create, contribution added / deleted, close, reopen, delete add one Activity each (type `settlement`, `refId` null), contribution text names Member and amount, a Fund Expense keeps type `expense` with `จากกองกลาง` |
+
+### GF-BUG-1: `seed()` does not wipe `groupFunds`, so `npm run seed` / a reseed leaves old Group Funds on the fresh seed trips — FIXED
+- Severity: low (dev and test tooling only; no production path), but it silently changes the seed trips' Outstanding once a leftover Group Fund is closed
+- Endpoint: none; `backend/src/seed/seed.ts` "Wipes every seeded collection". `groupFunds` is not in `createSeed()`, so it is never emptied
+- Steps: `POST /api/trips/tokyo-winter/group-fund {holderId}` + a contribution, then run the seed (or `useTestDb().reseed()`), then read the table
+- Expected: `docs/group-fund.md` "The seed data does not change. Many tests depend on its figures" and the seed's own doc comment: after a reseed the database is the 4 seed trips and nothing else
+- Actual: the Group Fund is still there; `GET /api/trips/tokyo-winter/group-fund` returns it
+- Test: `backend/src/qa/group-fund.qa.test.ts`, "reseeding the database leaves no Group Fund behind" (fails). The other tests in the file clear `groupFunds` themselves in `beforeEach` for this reason
+- Fix hint (for `backend`): also `deleteMany({})` on `groupFunds` in `seed()` (an empty seed collection)
+- Fixed: `seed()` now also runs `deleteMany({})` on `groupFunds`. Same gap: `requestLogs` is not in the seed data either (log rows only, no effect on balances; not changed)
+
+### Review of the "(backend)" notes under "Left to fix together"
+1. `rows` lists a removed or pending Member with a non-zero `contributed` or `share` even when `position` is 0. **Does not break a rule.** "a figure other than 0" is ambiguous, but listing them keeps Σ `rows[].contributed` = `contributed` and Σ `share` = `spent` (tested), which is what a UI needs. Suggest the docs say "any of contributed, share, position or settlementEffect". Never-involved removed Members are absent, as the rule says.
+2. B49 with `{}` returns the current view. **Does not break a rule.** Every field of B49 is optional, so an empty change is a valid no-op; it adds no Activity and changes nothing (tested).
+3. B51 checks `unknown_member` before `group_fund_closed`. **Does not break a rule.** API.md B51 lists the errors in that order and says "chosen in the order listed" (tested: unknown Member on a closed fund → 400).
+4. B9 join preview no longer counts a Fund Expense as paid by an Unclaimed Holder. **Does not break a rule.** A Fund Expense has no payer (CONTEXT.md Expense); the preview now counts it only for a sharer, at their Share (tested).
+
+### Spec questions (Group Fund)
+1. `rows` rule: say which of the four figures counts for "a figure other than 0" (see note 1 above).
+2. A18 for a pending or removed Member answers 404 like every trip route, so a removed Holder cannot read the fund. Fine, but the Holder-removed case (`group_fund_holder_removed`) is then reachable only by an owner; worth one line in the docs.
+3. A viewer who is the Holder can contribute / close but cannot create an Expense, so the Holder cannot spend the fund personally. This follows "Paying from the Group Fund: any owner or editor"; stated here so the frontend does not offer it.
+4. B50 deletes a closed Group Fund that has no contributions and no Fund Expenses. Allowed by the rules; not tested as a user flow.
+
+**Not covered:** an Expense saved at the same moment as closing, and a Settlement reported at the same moment as reopening (docs/db/schema.md 5 names both as races that remain without a transaction); manager check before body validation order (not defined); viewer-filtered `GET /balances` combined with a closed fund (rows are filtered to the viewer's own, covered by the older money tests only); the live :4000 stack beyond the read-only smoke.
+
+### Flaky test in the Admin suite (`admin.qa.test.ts`, request log order) — FIXED in the test
+- Symptom: one full run failed at about line 633 (`never stores the query string`, `expect(rows.map(r => r.path)).toEqual([...])`), later runs passed.
+- Cause: timing-dependent test, **not related to the Group Fund**. `requestLogWriter` stores each log fire-and-forget on `finish`; the test read the logs with `sort({ $natural: 1 })` (insertion order) and asserted request order. When two inserts reach MongoDB over different pool connections the stored order can differ from the request order. Reproduced by running the `requestLogs recording` block 6 times in parallel: 5 of 6 runs failed (`records method, path, status…` saw the 401 row first; `every request counts…` also failed once). No Group Fund code runs in these requests.
+- Fix (test only): `logs()` now sorts by `at` (time the request finished) instead of `$natural`. After the change, 16 of 16 parallel runs passed. The server code is correct as is (the admin dashboard orders by `at`).

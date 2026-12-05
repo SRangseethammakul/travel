@@ -23,6 +23,7 @@ import { authRoutes } from "./routes/auth.routes.js";
 import { checklistRoutes, checklistSuggestionRoutes } from "./routes/checklist.routes.js";
 import { documentRoutes, fileRoutes } from "./routes/document.routes.js";
 import { personalExpenseRoutes } from "./routes/personal-expense.routes.js";
+import { groupFundRoutes } from "./routes/group-fund.routes.js";
 import { adminRoutes } from "./routes/admin.routes.js";
 import { requestLogWriter } from "./utils/request-log.js";
 import { initFileStore } from "./storage/files.js";
@@ -77,6 +78,7 @@ export function createApp(config: Config, opts: { recordRequests?: boolean } = {
   app.use("/api/me/tags", requireUser, myTagRoutes);
   app.use("/api/trips/:tripId/expenses", requireUser, requireMember, expenseRoutes);
   app.use("/api/trips/:tripId/personal-expenses", requireUser, requireMember, personalExpenseRoutes);
+  app.use("/api/trips/:tripId/group-fund", requireUser, requireMember, groupFundRoutes);
   app.use("/api/trips/:tripId/settlements", requireUser, requireMember, settlementRoutes);
   app.use("/api/trips/:tripId/balances", requireUser, requireMember, balanceRoutes);
   app.use("/api/trips/:tripId/summary", requireUser, requireMember, summaryRoutes);

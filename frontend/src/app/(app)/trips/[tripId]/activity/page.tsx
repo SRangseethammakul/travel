@@ -7,16 +7,17 @@ import {
   getActivity,
   getCurrentUserId,
   getExpenses,
-  getMembers,
+  getMembersIncludingRemoved,
   getPlanItems,
   getSettlements,
   planItemDay,
   requireTripMember,
 } from "@/lib/api";
 import type { Activity, ActivityType } from "@/lib/api/types";
-import { ACTIVITY_FILTERS, groupActivityByDay, isUnread, parseActivityFilter, personalizeText } from "@/lib/activity-view";
+import { ACTIVITY_FILTERS, groupActivityByDay, isGroupFundActivity, isUnread, parseActivityFilter, personalizeText } from "@/lib/activity-view";
 import { cn } from "@/lib/cn";
 import { formatTimestamp } from "@/lib/date";
+import { memberLabel, UNKNOWN_MEMBER_NAME } from "@/lib/members";
 import { formatMoney } from "@/lib/money/format";
 
 export const metadata: Metadata = { title: "ความเคลื่อนไหว · Plan Trip" };
@@ -39,7 +40,7 @@ export default async function ActivityPage({ params, searchParams }: PageProps<"
   const [userId, activity, members, expenses, settlements, plan] = await Promise.all([
     getCurrentUserId(),
     getActivity(tripId),
-    getMembers(tripId),
+    getMembersIncludingRemoved(tripId),
     getExpenses(tripId),
     getSettlements(tripId),
     getPlanItems(tripId),
@@ -60,6 +61,8 @@ export default async function ActivityPage({ params, searchParams }: PageProps<"
       href = e ? `${base}/expenses/${encodeURIComponent(e.id)}` : `${base}/expenses`;
       const mine = e?.shares.find((s) => s.memberId === me.id);
       if (e && mine && mine.amount > 0 && a.actorId !== me.id && a.text.startsWith("เพิ่ม")) text += ` · ส่วนของคุณ ${formatMoney(mine.amount)}`;
+    } else if (isGroupFundActivity(a)) {
+      href = `${base}/group-fund`;
     } else if (a.type === "settlement") {
       const s = a.refId ? settlements.find((x) => x.id === a.refId) : undefined;
       href = s ? `${base}/summary/settle?from=${encodeURIComponent(s.fromId)}&to=${encodeURIComponent(s.toId)}` : `${base}/summary`;
@@ -124,7 +127,7 @@ export default async function ActivityPage({ params, searchParams }: PageProps<"
               <ul className="m-0 flex list-none flex-col overflow-hidden rounded-tile bg-surface p-0">
                 {g.items.map((a) => {
                   const actor = memberById.get(a.actorId);
-                  const name = actor ? (actor.id === me.id ? "คุณ" : actor.displayName) : "สมาชิกเดิม";
+                  const name = actor ? (actor.id === me.id ? "คุณ" : memberLabel(actor)) : UNKNOWN_MEMBER_NAME;
                   const unread = isUnread(a, userId, me.id);
                   const { href, text, action } = describe(a);
                   const tag = TAG[a.type];

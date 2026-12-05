@@ -8,11 +8,12 @@ import { BackHeader } from "@/components/ui/BackHeader";
 import { buttonClasses } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Money } from "@/components/ui/Money";
-import { getDocument, getDocumentUrl, getMembers, getSettlements, getTripBalances, requireTripMember } from "@/lib/api";
+import { getDocument, getDocumentUrl, getMembersIncludingRemoved, getSettlements, getTripBalances, requireTripMember } from "@/lib/api";
 import type { Member } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { formatTimestamp } from "@/lib/date";
-import { suggestedRow, transferRows, type TransferStatus } from "@/lib/expenses";
+import { CONFIRM_WAITING_FIRST, confirmWaitingFirst, suggestedRow, transferRows, type TransferStatus } from "@/lib/expenses";
+import { labelled, memberOrPlaceholder } from "@/lib/members";
 import { formatMoney } from "@/lib/money/format";
 import { myOtherRows, pickSettleRow, settleViewer, waitingAmount } from "@/lib/settle-view";
 
@@ -64,7 +65,7 @@ export default async function SettleUpPage({ params, searchParams }: PageProps<"
   const { tripId } = await params;
   const query = await searchParams;
   const { trip, me } = await requireTripMember(tripId);
-  const [balances, settlements, memberList] = await Promise.all([getTripBalances(tripId), getSettlements(tripId), getMembers(tripId)]);
+  const [balances, settlements, memberList] = await Promise.all([getTripBalances(tripId), getSettlements(tripId), getMembersIncludingRemoved(tripId)]);
 
   const base = `/trips/${encodeURIComponent(tripId)}`;
   const summaryHref = `${base}/summary`;
@@ -97,8 +98,8 @@ export default async function SettleUpPage({ params, searchParams }: PageProps<"
     );
   }
 
-  const from = members.get(row.fromId)!;
-  const to = members.get(row.toId)!;
+  const from = labelled(memberOrPlaceholder(members, row.fromId));
+  const to = labelled(memberOrPlaceholder(members, row.toId));
   const viewer = settleViewer(row, me.id);
   const stepIndex = STEPS.findIndex((s) => s.status === row.status);
   const settlement =
@@ -138,6 +139,12 @@ export default async function SettleUpPage({ params, searchParams }: PageProps<"
           </li>
         ))}
       </ol>
+
+      {row.status === "pending" && confirmWaitingFirst(rows) ? (
+        <p role="status" className="m-0 rounded-chip bg-todo-soft px-3 py-2 text-[13px] leading-normal text-todo">
+          {CONFIRM_WAITING_FIRST}
+        </p>
+      ) : null}
     </>
   );
 
@@ -145,8 +152,8 @@ export default async function SettleUpPage({ params, searchParams }: PageProps<"
     <nav aria-label="รายการโอนอื่นของคุณ" className="flex flex-col gap-1 rounded-card bg-surface px-4 py-2">
       <span className="pt-1 text-xs text-ink-muted">รายการโอนอื่นของคุณ</span>
       {others.map((o) => {
-        const f = members.get(o.fromId)!;
-        const t = members.get(o.toId)!;
+        const f = labelled(memberOrPlaceholder(members, o.fromId));
+        const t = labelled(memberOrPlaceholder(members, o.toId));
         return (
           <Link
             key={o.key}
@@ -245,7 +252,7 @@ export default async function SettleUpPage({ params, searchParams }: PageProps<"
           {viewer === "payer" ? `เคลียร์ยอดกับ ${to.displayName} แล้ว` : viewer === "receiver" ? `ได้รับเงินจาก ${from.displayName} แล้ว` : `${from.displayName} โอนให้ ${to.displayName} แล้ว`}
         </h2>
         <p className="m-0 text-sm text-ink-muted">
-          {viewer === "receiver" ? "คุณ" : to.displayName}ยืนยันได้รับ {amount}
+          {viewer === "receiver" ? "คุณ" : `${to.displayName} `}ยืนยันได้รับ {amount}
           {viewer !== "other" ? (
             <>
               {" "}

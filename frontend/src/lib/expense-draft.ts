@@ -23,7 +23,14 @@ export interface SlipMeta {
 export interface ExpenseDraft {
   title: string;
   category: ExpenseCategory;
+  /**
+   * The payer. With `fromGroupFund` it is the Fund Holder (the backend stores the Holder whatever is sent),
+   * so the remainder satang of an equal split lands where the backend puts it. When an Expense moves off
+   * the Group Fund it must be the real payer.
+   */
   payerId: ID;
+  /** Paid from the Group Fund: nobody is the payer. PATCH always sends it, so switching back to a Member works. */
+  fromGroupFund?: boolean;
   method: PaymentMethod;
   /** Card payments only; trimmed, at most 30 characters, "" = none. */
   cardName?: string;
@@ -61,7 +68,8 @@ export function checkExpenseDraft(
   if (!EXPENSE_CATEGORIES.includes(draft.category)) return { ok: false, error: "เลือกหมวดหมู่" };
   if (!PAYMENT_METHODS.includes(draft.method)) return { ok: false, error: "เลือกช่องทางชำระเงิน" };
   if (!SPLIT_MODES.includes(draft.splitMode)) return { ok: false, error: "เลือกวิธีหาร" };
-  if (!memberIds.includes(draft.payerId)) return { ok: false, error: "เลือกคนจ่าย" };
+  // A Fund Expense has no payer; the Holder may even have left the trip after the Group Fund was closed.
+  if (!draft.fromGroupFund && !memberIds.includes(draft.payerId)) return { ok: false, error: "เลือกคนจ่าย" };
   if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) return { ok: false, error: "ใส่จำนวนเงินมากกว่า 0" };
   if (!draft.participantIds.length) return { ok: false, error: "เลือกคนที่ร่วมหารอย่างน้อย 1 คน" };
   if (draft.participantIds.some((id) => !memberIds.includes(id))) return { ok: false, error: "มีคนที่ไม่ได้อยู่ในทริปนี้" };
@@ -98,4 +106,15 @@ export function defaultExpenseDate(today: ISODate, trip: { startDate: ISODate; e
   if (daysBetween(today, trip.startDate) > 0) return trip.startDate;
   if (daysBetween(trip.endDate, today) > 0) return trip.endDate;
   return today;
+}
+
+/**
+ * The Group Fund part of the B29 / B30 body. Create sends `fromGroupFund: true` only when it is on;
+ * PATCH always sends it (a missing key would keep the current state), and the real `payerId`
+ * travels with `false` so an Expense taken off the Group Fund has a payer again (else 400 `payer_required`).
+ */
+export function groupFundBody(draft: Pick<ExpenseDraft, "fromGroupFund">, isPatch: boolean): { fromGroupFund?: boolean } {
+  const on = draft.fromGroupFund === true;
+  if (isPatch) return { fromGroupFund: on };
+  return on ? { fromGroupFund: true } : {};
 }

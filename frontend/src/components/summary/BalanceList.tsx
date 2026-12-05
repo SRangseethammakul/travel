@@ -23,6 +23,8 @@ export interface BalanceRowView {
   /** Outstanding (Net Balance after confirmed Settlements): picks the label under the Net Balance. */
   outstanding: number;
   lines: ShareLine[];
+  /** Closed Group Fund only: what it adds to this Member's Outstanding (+ gets back, − gives back). */
+  fundEffect?: number;
 }
 
 /** "แต่ละคน": Net Balance per Member; tap a row to see which Shares make it up. Opens on the Current Member. */
@@ -79,6 +81,12 @@ export function BalanceList({ rows, initialOpen, solo = false }: { rows: Balance
                   <span>รวมส่วนของ {r.name}</span>
                   <Money value={r.share} className="font-sans" />
                 </div>
+                {r.fundEffect !== undefined && r.fundEffect !== 0 ? (
+                  <div className="flex justify-between text-[13px]">
+                    <span className="text-ink-muted">จากกองกลาง</span>
+                    <Money value={r.fundEffect} sign="always" tone="balance" className="font-sans font-medium" />
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </li>

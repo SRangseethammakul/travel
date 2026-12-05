@@ -10,7 +10,7 @@ function tripMoney(tripId: string) {
   const expenses = seed.expenses.filter((e) => e.tripId === tripId);
   const settlements = seed.settlements.filter((s) => s.tripId === tripId);
   const net = Object.fromEntries(netBalances(ids, expenses).map((r) => [r.memberId, r.net]));
-  return { total: totalSpent(expenses), net, outstanding: outstandingBalances(ids, expenses, settlements) };
+  return { total: totalSpent(expenses), net, outstanding: outstandingBalances(ids, expenses, settlements, null) };
 }
 
 describe("seed integrity", () => {

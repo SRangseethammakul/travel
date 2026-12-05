@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Member, TripBalances } from "@/lib/api/types";
-import { canAddExpense, canConfirm, canEditExpense, canMarkSent, visibleBalances } from "./permissions";
+import { canAddExpense, canConfirm, canCreateGroupFund, canEditExpense, canManageGroupFund, canMarkSent, visibleBalances } from "./permissions";
 
 const owner = { id: "act", role: "owner" as const };
 const editor = { id: "mint", role: "editor" as const };
@@ -82,5 +82,25 @@ describe("visibleBalances", () => {
     const v = visibleBalances(balances, { id: "act", role: "viewer" });
     expect(v.transfers).toHaveLength(2);
     expect(v.rows.map((r) => r.member.id)).toEqual(["act"]);
+  });
+});
+
+describe("Group Fund permissions", () => {
+  it("lets owner and editor create it, not a viewer", () => {
+    expect(canCreateGroupFund(owner)).toBe(true);
+    expect(canCreateGroupFund(editor)).toBe(true);
+    expect(canCreateGroupFund(viewer)).toBe(false);
+  });
+
+  it("lets the owner and the Holder manage it, whatever the Holder's role", () => {
+    const fund = { holderId: "n" };
+    expect(canManageGroupFund(owner, fund)).toBe(true);
+    expect(canManageGroupFund(viewer, fund)).toBe(true); // the Holder is a viewer
+    expect(canManageGroupFund(editor, fund)).toBe(false); // an editor who is not the Holder
+    expect(canManageGroupFund({ id: "mint", role: "editor" }, { holderId: "mint" })).toBe(true);
+  });
+
+  it("does not let a viewer Holder add Expenses", () => {
+    expect(canAddExpense(viewer)).toBe(false);
   });
 });

@@ -38,7 +38,9 @@ async function until<T>(fn: () => Promise<T>, ok: (v: T) => boolean, ms = 2000):
     await sleep(25);
   }
 }
-const logs = () => collections.requestLogs().find().sort({ $natural: 1 }).toArray();
+// The server writes each log fire-and-forget, so insertion order ($natural) can differ from request order under load.
+// Order by the time the request finished instead.
+const logs = () => collections.requestLogs().find().sort({ at: 1 }).toArray();
 
 /** Collects every key anywhere in a JSON value. */
 function allKeys(v: unknown, out = new Set<string>()): Set<string> {

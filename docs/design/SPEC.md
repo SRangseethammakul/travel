@@ -118,6 +118,8 @@ Travel Planner คือ web app แบบมือถือเป็นหล�
 | ระบุจำนวน | บางคนไม่ดื่มหรือสั่งน้อย | ใส่ยอดของแต่ละคน แถบสถานะบอกยอดที่เหลือหรือเกิน มีปุ่มเกลี่ยส่วนที่เหลือ |
 | ตามสัดส่วน | ห้องใหญ่กับห้องเล็ก | ปุ่ม − / + นับเป็นส่วน ระบบคำนวณยอดให้ |
 
+คนที่ถูกนำออกจากทริปแล้ว: รายการเก่าที่มีชื่อเขายังแก้ชื่อรายการ โน้ต รูป หมวด วันที่ ช่องทางชำระและสลิปได้ แต่แก้หรือลบจนยอดของเขาเปลี่ยนไม่ได้ (ยอดที่เขาจ่าย ส่วนที่เขาต้องหาร หรือการย้ายเข้า/ออกกองกลาง) ระบบตอบ 409 `member_removed` ยกเว้นการแก้ที่ทำให้ยอดค้างของเขาเป็น 0 พอดี (ซ่อมทริปที่ยอดเพี้ยนไปแล้ว)
+
 ช่องทางชำระมี เงินสด, โอน/พร้อมเพย์ (แนบสลิปได้), บัตรเครดิต/เดบิต (ใส่เลขท้าย 4 หลักได้) และ e-Wallet
 
 **สรุปและโอนคืน (หน้า 3, 5, 11, 12)**
@@ -211,8 +213,9 @@ PlanItem  =
 
 Expense   { tripId, title, category, payerId, method, amount, currency: 'THB', baseAmount,
             splitMode: 'equal' | 'amount' | 'shares',
-            shares: [{ memberId, amount?, weight? }], slipDocId?, createdBy }
+            shares: [{ memberId, amount?, weight? }], slipDocId?, fromGroupFund?: true, createdBy }   // fromGroupFund = จ่ายจากกองกลาง payerId เก็บเป็นคนถือกอง
 Settlement{ tripId, fromId, toId, amount, status: 'pending' | 'sent' | 'confirmed', slipDocId? }
+Group Fund     { tripId, holderId, targetPerMember?, status: 'open' | 'closed', contributions: [{ id, memberId, amount, note?, recordedBy, createdAt }], createdBy, closedAt?, closedBy? }  // กองกลาง 1 ทริปมี 1 กอง
 PersonalExpense { tripId, ownerId, title, category, amount, currency: 'THB', baseAmount, method, note?, date }  // ส่วนตัว ไม่มี payer/shares
 
 ChecklistItem { tripId, scope: 'group' | 'personal', ownerId?, text, category, assigneeId?, doneBy?, dueDate?, fromTemplate }
@@ -220,6 +223,11 @@ Activity  { tripId, actorId, type, refId, text, createdAt }
 ```
 
 - ยอดสุทธิคำนวณจาก Expense ทุกครั้ง ไม่เก็บซ้ำ ส่วน Settlement เก็บเฉพาะการโอนที่เกิดขึ้นจริง
+- **กองกลาง (Group Fund)** สมาชิกลงเงินเข้ากองกลางก่อนหรือระหว่างทริป ค่าใช้จ่ายจ่ายจากกองได้ และเมื่อปิดกอง เงินที่เหลือหรือขาดจะรวมเข้า "ใครต้องโอนให้ใคร" แอปเก็บแค่บันทึก ไม่ถือเงินจริง คนถือกอง (Holder) คือสมาชิกที่ active คนใดก็ได้ ผู้จัดทริปหรือผู้แก้ไขตั้งกอง หลังจากนั้นเฉพาะคนถือกองหรือผู้จัดทริปจัดการได้ ยอดทั้งหมดคำนวณทุกครั้ง ไม่เก็บ เป็นสตางค์เต็มจำนวน
+  - ค่าใช้จ่ายที่จ่ายจากกอง: แต่ละคนที่ร่วมหารนับว่าจ่ายส่วนของตัวเอง (`paid += share`, `share += share`) ยอดสุทธิไม่เปลี่ยน ไม่มีใครได้เครดิตทั้งก้อน
+  - ยอดกอง = Σ เงินที่ลง − Σ ค่าใช้จ่ายที่จ่ายจากกอง (ติดลบได้ คนถือกองออกให้ก่อน) · ตำแหน่งของสมาชิก = เงินที่ลง − ส่วนที่หารในค่าใช้จ่ายจากกอง · ผลต่อการโอน = ตำแหน่ง ส่วนคนถือกอง = ตำแหน่ง − ยอดกอง (รวมกันได้ 0)
+  - กองเปิดอยู่ไม่กระทบยอดค้าง (Outstanding) ปิดกองแล้วผลต่อการโอนของแต่ละคนบวกเข้ายอดค้าง เปิดกองอีกครั้งไม่ได้ถ้ามีการแจ้งโอนหลังปิดกอง เงินที่ลงไม่นับในยอดรวมทริป หมวด หรืองบ
+  - ตัวอย่าง: A B C D ลงคนละ ฿3,000 A ถือกอง หารเท่ากัน ใช้ ฿10,000 เหลือ ฿2,000 → A −฿1,500 คนอื่น +฿500 · ใช้ ฿13,200 ติดลบ ฿1,200 → A +฿900 คนอื่น −฿300
 - รายการเช็คลิสต์ `personal` ต้องกรองด้วย `ownerId` ที่ backend เสมอ
 - PersonalExpense (ค่าใช้จ่ายส่วนตัว) เห็นได้เฉพาะเจ้าของ กรองด้วย `ownerId` ที่ backend เสมอ ทุก role เพิ่ม/แก้/ลบของตัวเองได้ หมวดเพิ่ม `shopping` (ช็อปปิ้ง) ไม่นับในยอดรวมทริป ยอดสุทธิ การโอน หรือสรุป และไม่ลง Activity index `{ tripId, ownerId, date }`
 - index หลัก: `{ tripId, area }` และ `tagIds` (multikey) ของ Place, `{ tripId, day, time }` ของ PlanItem

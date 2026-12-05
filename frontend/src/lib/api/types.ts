@@ -232,7 +232,10 @@ export interface Expense {
   tripId: ID;
   title: string;
   category: ExpenseCategory;
-  payerId: ID; // Member id
+  /** Member id. For a Fund Expense (`fromGroupFund`) this is only the Fund Holder, not someone who paid: never show it as the payer. */
+  payerId: ID;
+  /** Paid from the Group Fund. Absent = paid by a Member (never `false`). */
+  fromGroupFund?: true;
   method: PaymentMethod;
   /** Legacy: old Expenses only. New input uses `cardName`. */
   cardLast4?: string;
@@ -279,6 +282,52 @@ export interface PersonalExpense {
   date: ISODate;
   createdAt: Timestamp;
   updatedAt?: Timestamp;
+}
+
+// ── Group Fund (กองกลาง) ────────────────────────────────────────────────────
+
+/** Money one Member put into the Group Fund (B51). Not spending, not a Settlement. */
+export interface GroupFundContribution {
+  id: ID;
+  memberId: ID;
+  amount: Satang;
+  note?: string;
+  recordedBy: ID; // Member id
+  createdAt: Timestamp;
+}
+
+/** One Member's figures in the Group Fund (A18 `rows`). */
+export interface GroupFundRow {
+  memberId: ID;
+  contributed: Satang;
+  /** Sum of their Shares in Fund Expenses. */
+  share: Satang;
+  /** contributed − share. */
+  position: Satang;
+  /** position; for the Holder, position − balance. Counts in Outstanding only once closed. */
+  settlementEffect: Satang;
+}
+
+/** A18 `GroupFundView`: the Group Fund plus its computed figures. Absent keys are never null. */
+export interface GroupFund {
+  id: ID;
+  tripId: ID;
+  holderId: ID; // Member id
+  /** No target = the key is absent. A target only shows who still has to pay; it is never a debt. */
+  targetPerMember?: Satang;
+  status: "open" | "closed";
+  contributions: GroupFundContribution[];
+  createdBy: ID;
+  createdAt: Timestamp;
+  /** Only while closed. */
+  closedAt?: Timestamp;
+  closedBy?: ID;
+  contributed: Satang;
+  spent: Satang;
+  /** contributed − spent; negative = the Holder advanced the difference. */
+  balance: Satang;
+  canReopen: boolean;
+  rows: GroupFundRow[];
 }
 
 export type SettlementStatus = "pending" | "sent" | "confirmed";

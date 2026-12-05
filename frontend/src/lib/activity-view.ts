@@ -58,3 +58,11 @@ export function personalizeText(text: string, myName: string): string {
     .split(`เตือน ${myName} `).join("เตือนคุณ ")
     .split(`· ${myName} ยืนยันแล้ว`).join("· คุณยืนยันแล้ว");
 }
+
+/**
+ * Only a Group Fund event is a `settlement` Activity without a Settlement behind it (`refId: null`, see
+ * `group-fund.service.ts`); every real Settlement event carries the Settlement id. Those rows open the Group Fund page.
+ */
+export function isGroupFundActivity(a: Pick<Activity, "type" | "refId">): boolean {
+  return a.type === "settlement" && !a.refId;
+}

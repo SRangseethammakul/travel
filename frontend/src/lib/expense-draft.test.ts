@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkExpenseDraft, defaultExpenseDate, type ExpenseDraft } from "./expense-draft";
+import { checkExpenseDraft, defaultExpenseDate, groupFundBody, type ExpenseDraft } from "./expense-draft";
 
 const trip = { startDate: "2026-12-12", endDate: "2026-12-15" };
 const members = ["act", "mint", "beam", "ploy"];
@@ -84,5 +84,35 @@ describe("defaultExpenseDate", () => {
     expect(defaultExpenseDate("2026-11-11", trip)).toBe("2026-12-12");
     expect(defaultExpenseDate("2026-12-13", trip)).toBe("2026-12-13");
     expect(defaultExpenseDate("2027-01-01", trip)).toBe("2026-12-15");
+  });
+});
+
+describe("Fund Expenses (fromGroupFund)", () => {
+  it("does not need a payer who is in the trip: the Holder may have left after the Group Fund closed", () => {
+    const fund = { ...base, fromGroupFund: true, payerId: "gone" };
+    expect(checkExpenseDraft(fund, members, trip).ok).toBe(true);
+    expect(checkExpenseDraft({ ...fund, fromGroupFund: false }, members, trip)).toEqual({ ok: false, error: "เลือกคนจ่าย" });
+  });
+
+  it("puts the equal-split remainder on the Holder when they share it, else on the first sharer", () => {
+    const fund: ExpenseDraft = { ...base, fromGroupFund: true, payerId: "beam", splitMode: "equal", amount: 100_001, amounts: undefined };
+    const r = checkExpenseDraft(fund, members, trip);
+    expect(r.ok && r.shares.find((s) => s.memberId === "beam")?.amount).toBe(25_001);
+    const out = checkExpenseDraft({ ...fund, participantIds: ["act", "mint", "ploy"] }, members, trip);
+    expect(out.ok && out.shares.map((s) => s.amount)).toEqual([33_335, 33_333, 33_333]);
+  });
+});
+
+describe("groupFundBody", () => {
+  it("create sends fromGroupFund only when it is on", () => {
+    expect(groupFundBody({ fromGroupFund: true }, false)).toEqual({ fromGroupFund: true });
+    expect(groupFundBody({ fromGroupFund: false }, false)).toEqual({});
+    expect(groupFundBody({}, false)).toEqual({});
+  });
+
+  it("PATCH always sends it, true or false, so switching back to a Member works", () => {
+    expect(groupFundBody({ fromGroupFund: true }, true)).toEqual({ fromGroupFund: true });
+    expect(groupFundBody({ fromGroupFund: false }, true)).toEqual({ fromGroupFund: false });
+    expect(groupFundBody({}, true)).toEqual({ fromGroupFund: false });
   });
 });

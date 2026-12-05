@@ -10,6 +10,7 @@ describe("tripBalances on the seed", () => {
       data.members.filter((m) => m.tripId === tripId).map((m) => m._id),
       data.expenses.filter((e) => e.tripId === tripId),
       data.settlements.filter((s) => s.tripId === tripId),
+      null,
     );
 
   it("Tokyo: total ฿30,350, Outstanding Act +10,950 · Mint 0 · Beam −5,800 · Ploy −5,150", () => {
