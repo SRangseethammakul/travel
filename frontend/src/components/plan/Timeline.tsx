@@ -11,6 +11,7 @@ import { Money } from "@/components/ui/Money";
 import { arrivesLaterDay, hopText } from "@/lib/plan";
 import { HopButton } from "./HopButton";
 import { PlaceMenu, type PlaceMenuProps } from "./PlaceMenu";
+import { DragHandle, ReorderList, ReorderRow, type ReorderMeta } from "./PlanReorder";
 import { TransitMenu, type TransitMenuProps } from "./TransitMenu";
 
 interface TimelineProps {
@@ -33,86 +34,103 @@ interface TimelineProps {
 export function Timeline({ items, places, documents, base, hopEdit, expenses, arrivals = [], date }: TimelineProps) {
   const itemName = (item: PlanItem | undefined) =>
     !item ? "" : item.kind === "place" ? (places.get(item.placeId)?.name ?? "") : (item.toCode ?? item.toText);
+  // Place items the viewer may edit can be dragged to a new slot (their time changes to fit).
+  const draggable: Record<string, ReorderMeta> = {};
+  if (hopEdit && items.length > 1) {
+    for (const item of items) {
+      if (item.kind === "place" && hopEdit.itemIds.includes(item.id)) {
+        const place = places.get(item.placeId);
+        if (place) draggable[item.id] = { name: place.name, isStay: !!place.stay };
+      }
+    }
+  }
   return (
-    <ol className="m-0 flex list-none flex-col p-0">
-      {arrivals.map(({ item, departDay }, i) => (
-        <li key={`arrive-${item.id}`} className="flex gap-3">
-          <div className="flex w-12 shrink-0 flex-col items-center">
-            <span className="pt-3.5 font-display text-sm font-semibold tabular-nums">{item.arriveAt.slice(11, 16)}</span>
-            <span aria-hidden="true" className={cn("mt-1.5 w-0.5 flex-1", i === arrivals.length - 1 && !items.length ? "bg-transparent" : "bg-line-strong")} />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col pb-1.5">
-            <article className="flex items-center gap-2.5 rounded-2xl border border-dashed border-transit-line bg-transit-soft/60 px-3.5 py-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-type-transit/80 text-surface">
-                <Icon name={transitModeIcon[item.mode]} size={18} />
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <h3 className="m-0 text-base font-semibold">ถึง {item.toCode ?? item.toText}</h3>
-                <span className="text-xs text-transit-ink">
-                  {transitModeLabel[item.mode]}จาก {item.fromCode ?? item.fromText} · ออกวัน {departDay} {item.departAt.slice(11, 16)}
-                </span>
-              </div>
-            </article>
-          </div>
-        </li>
-      ))}
-      {items.map((item, i) => {
-        const last = i === items.length - 1;
-        const time = item.kind === "transit" ? item.departAt.slice(11, 16) : (item.time ?? "—");
-        return (
-          <li key={item.id} className="flex gap-3">
+    <ReorderList tripId={hopEdit?.tripId ?? ""} items={items} meta={draggable}>
+      <ol className="m-0 flex list-none flex-col p-0">
+        {arrivals.map(({ item, departDay }, i) => (
+          <li key={`arrive-${item.id}`} className="flex gap-3">
             <div className="flex w-12 shrink-0 flex-col items-center">
-              <span className="pt-3.5 font-display text-sm font-semibold tabular-nums">{time}</span>
-              {item.kind === "transit" ? <span className="text-[11px] text-ink-muted">ถึง {item.arriveAt.slice(11, 16)}</span> : null}
-              {item.kind === "transit" && arrivesLaterDay(item) ? (
-                <span className="text-[11px] font-semibold whitespace-nowrap text-transit-ink">{formatWeekdayDay(item.arriveAt.slice(0, 10))}</span>
-              ) : null}
-              <span aria-hidden="true" className={cn("mt-1.5 w-0.5 flex-1", last ? "bg-transparent" : "bg-line-strong")} />
+              <span className="pt-3.5 font-display text-sm font-semibold tabular-nums">{item.arriveAt.slice(11, 16)}</span>
+              <span aria-hidden="true" className={cn("mt-1.5 w-0.5 flex-1", i === arrivals.length - 1 && !items.length ? "bg-transparent" : "bg-line-strong")} />
             </div>
             <div className="flex min-w-0 flex-1 flex-col pb-1.5">
-              {item.kind === "place" ? (
-                <PlaceCard
-                  place={places.get(item.placeId)}
-                  note={item.note}
-                  date={date}
-                  href={`${base}/places/${encodeURIComponent(item.placeId)}`}
-                  menu={
-                    hopEdit?.itemIds.includes(item.id)
-                      ? { tripId: hopEdit.tripId, itemId: item.id, day: item.day, time: item.time, days: hopEdit.days, taken: hopEdit.taken[item.placeId] ?? [] }
-                      : undefined
-                  }
-                />
-              ) : (
-                <TransitCard
-                  item={item}
-                  documents={documents}
-                  base={base}
-                  menu={
-                    hopEdit?.itemIds.includes(item.id)
-                      ? {
-                          tripId: hopEdit.tripId,
-                          itemId: item.id,
-                          name: `${item.fromCode ?? item.fromText} → ${item.toCode ?? item.toText}`,
-                          ...(item.expenseId && expenses?.get(item.expenseId) ? { expense: { id: item.expenseId, ...expenses.get(item.expenseId)! } } : {}),
-                        }
-                      : undefined
-                  }
-                />
-              )}
-              {!last && hopEdit?.itemIds.includes(item.id) ? (
-                <HopButton tripId={hopEdit.tripId} itemId={item.id} hop={item.travelToNext} title={`${itemName(item)} → ${itemName(items[i + 1])}`} transitHref={`${base}/plan/transit/new${item.kind === "place" ? `?day=${item.day}` : ""}`} />
-              ) : !last && item.travelToNext ? (
-                <span className="mt-1.5 mb-0.5 inline-flex min-h-9 items-center gap-1.5 self-start rounded-[10px] bg-interest-soft px-2.5 text-xs font-semibold text-interest-ink">
-                  <Icon name="route" size={14} />
-                  <span className="sr-only">การเดินทางไปรายการถัดไป: </span>
-                  {hopText(item.travelToNext)}
+              <article className="flex items-center gap-2.5 rounded-2xl border border-dashed border-transit-line bg-transit-soft/60 px-3.5 py-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-type-transit/80 text-surface">
+                  <Icon name={transitModeIcon[item.mode]} size={18} />
                 </span>
-              ) : null}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <h3 className="m-0 text-base font-semibold">ถึง {item.toCode ?? item.toText}</h3>
+                  <span className="text-xs text-transit-ink">
+                    {transitModeLabel[item.mode]}จาก {item.fromCode ?? item.fromText} · ออกวัน {departDay} {item.departAt.slice(11, 16)}
+                  </span>
+                </div>
+              </article>
             </div>
           </li>
-        );
-      })}
-    </ol>
+        ))}
+        {items.map((item, i) => {
+          const last = i === items.length - 1;
+          const time = item.kind === "transit" ? item.departAt.slice(11, 16) : (item.time ?? "—");
+          const drag = draggable[item.id];
+          return (
+            <ReorderRow key={item.id} id={item.id}>
+              <div className="flex w-12 shrink-0 flex-col items-center">
+                {drag && item.kind === "place" ? (
+                  <DragHandle id={item.id} name={drag.name} time={item.time} />
+                ) : (
+                  <span className="pt-3.5 font-display text-sm font-semibold tabular-nums">{time}</span>
+                )}
+                {item.kind === "transit" ? <span className="text-[11px] text-ink-muted">ถึง {item.arriveAt.slice(11, 16)}</span> : null}
+                {item.kind === "transit" && arrivesLaterDay(item) ? (
+                  <span className="text-[11px] font-semibold whitespace-nowrap text-transit-ink">{formatWeekdayDay(item.arriveAt.slice(0, 10))}</span>
+                ) : null}
+                <span aria-hidden="true" className="mt-1.5 w-0.5 flex-1 bg-line-strong group-data-[last]/row:bg-transparent group-data-[lifted]/row:invisible" />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col pb-1.5">
+                {item.kind === "place" ? (
+                  <PlaceCard
+                    place={places.get(item.placeId)}
+                    note={item.note}
+                    date={date}
+                    href={`${base}/places/${encodeURIComponent(item.placeId)}`}
+                    menu={
+                      hopEdit?.itemIds.includes(item.id)
+                        ? { tripId: hopEdit.tripId, itemId: item.id, day: item.day, time: item.time, days: hopEdit.days, taken: hopEdit.taken[item.placeId] ?? [] }
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <TransitCard
+                    item={item}
+                    documents={documents}
+                    base={base}
+                    menu={
+                      hopEdit?.itemIds.includes(item.id)
+                        ? {
+                            tripId: hopEdit.tripId,
+                            itemId: item.id,
+                            name: `${item.fromCode ?? item.fromText} → ${item.toCode ?? item.toText}`,
+                            ...(item.expenseId && expenses?.get(item.expenseId) ? { expense: { id: item.expenseId, ...expenses.get(item.expenseId)! } } : {}),
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+                {!last && hopEdit?.itemIds.includes(item.id) ? (
+                  <HopButton tripId={hopEdit.tripId} itemId={item.id} hop={item.travelToNext} title={`${itemName(item)} → ${itemName(items[i + 1])}`} transitHref={`${base}/plan/transit/new${item.kind === "place" ? `?day=${item.day}` : ""}`} />
+                ) : !last && item.travelToNext ? (
+                  <span className="mt-1.5 mb-0.5 inline-flex min-h-9 items-center gap-1.5 self-start rounded-[10px] bg-interest-soft px-2.5 text-xs font-semibold text-interest-ink">
+                    <Icon name="route" size={14} />
+                    <span className="sr-only">การเดินทางไปรายการถัดไป: </span>
+                    {hopText(item.travelToNext)}
+                  </span>
+                ) : null}
+              </div>
+            </ReorderRow>
+          );
+        })}
+      </ol>
+    </ReorderList>
   );
 }
 
