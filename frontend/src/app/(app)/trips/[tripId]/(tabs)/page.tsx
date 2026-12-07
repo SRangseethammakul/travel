@@ -138,6 +138,14 @@ export default async function TripPage({ params }: PageProps<"/trips/[tripId]">)
         </Card>
 
         {nights.length ? <LodgingNights nights={nights} base={base} day={currentDay} /> : null}
+        <Link
+          href={`${base}/overview`}
+          className="-mt-2 flex min-h-11 items-center gap-1.5 self-start px-1 text-sm font-semibold no-underline has-[[data-link-pending]]:opacity-60"
+        >
+          <Icon name="route" size={16} />
+          ดูภาพรวมทริปรายวัน
+          <LinkPending />
+        </Link>
         <StayWarnings warnings={tripChecks(places, plan, trip)} />
 
         <TravelDetails trip={trip} me={me} plan={plan} places={places} spent={balances.total} base={base} />
