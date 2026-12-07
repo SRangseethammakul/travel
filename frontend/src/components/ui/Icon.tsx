@@ -45,6 +45,7 @@ const paths = {
   image: { w: 1.8, d: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="M21 15l-5-5L5 21" /></> },
   print: { w: 1.8, d: <><path d="M7 9V3h10v6" /><rect x="3" y="9" width="18" height="8" rx="2" /><path d="M7 14h10v7H7z" /></> },
   minus: { w: 2, d: <path d="M5 12h14" /> },
+  grip: { w: 0, d: <>{[6, 12, 18].map((y) => <g key={y}><circle cx="9" cy={y} r="1.7" fill="currentColor" /><circle cx="15" cy={y} r="1.7" fill="currentColor" /></g>)}</> },
 } as const;
 
 export type IconName = keyof typeof paths;
