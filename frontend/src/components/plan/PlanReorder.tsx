@@ -3,10 +3,11 @@
 import { createContext, useContext, useId, useRef, useState, useTransition, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
-import { updateVisitAction } from "@/lib/api/plan-actions";
+import { saveHop, updateVisitAction } from "@/lib/api/plan-actions";
 import type { ID, PlanItem } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { showFlash } from "@/lib/flash-client";
+import { hopText } from "@/lib/plan";
 import { planReorder } from "@/lib/plan-reorder";
 
 /** What a draggable row needs besides its Plan Item. */
@@ -28,12 +29,16 @@ interface Confirm {
   itemId: ID;
   oldTime: string | null;
   newTime: string | null;
+  /** Items whose Hop no longer leads to their next stop. */
+  staleHopIds: ID[];
 }
 
 interface ReorderContext {
   view: ID[];
   drag: Drag | null;
   confirm: Confirm | null;
+  /** Hops the open confirm sheet will remove, faded in the preview. */
+  clearing: ID[];
   busy: boolean;
   hintId: string;
   register: (id: ID, el: HTMLLIElement | null) => void;
@@ -72,8 +77,25 @@ interface Gesture {
  * One day of the Planner as a reorderable list. Order comes only from time, so a drop works
  * out the moved item's new time (lib/plan-reorder) and asks before saving it. Pointer events
  * (touch and mouse) on a handle in the time column; Arrow Up / Down on the handle for keyboards.
+ * A Hop that would lead to a different stop after the move is removed with it, but only on
+ * items the viewer may edit (`hopEditIds`); the others are named so their owner can fix them.
  */
-export function ReorderList({ tripId, items, meta, children }: { tripId: ID; items: PlanItem[]; meta: Record<ID, ReorderMeta>; children: ReactNode }) {
+export function ReorderList({
+  tripId,
+  items,
+  meta,
+  names,
+  hopEditIds,
+  children,
+}: {
+  tripId: ID;
+  items: PlanItem[];
+  meta: Record<ID, ReorderMeta>;
+  /** Display name of every item of the day, for the list of stale Hops. */
+  names: Record<ID, string>;
+  hopEditIds: ID[];
+  children: ReactNode;
+}) {
   const ids = items.map((i) => i.id);
   const [order, setOrder] = useState<ID[] | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -89,6 +111,7 @@ export function ReorderList({ tripId, items, meta, children }: { tripId: ID; ite
   // A preview order only counts while it still holds the same items as the server's list.
   const view = order && order.length === ids.length && order.every((id) => ids.includes(id)) ? order : ids;
   const busy = pending || confirm !== null;
+  const clearing = confirm ? confirm.staleHopIds.filter((id) => hopEditIds.includes(id)) : [];
 
   const drop = (from: number, to: number) => {
     if (from === to) return;
@@ -97,7 +120,7 @@ export function ReorderList({ tripId, items, meta, children }: { tripId: ID; ite
       showFlash({ message: r.reason, tone: "error" });
       return;
     }
-    if (r.newTime === r.oldTime) return;
+    if (r.newTime === r.oldTime && !r.staleHopIds.length) return;
     const next = ids.filter((_, i) => i !== from);
     next.splice(to, 0, ids[from]);
     setOrder(next);
@@ -138,6 +161,7 @@ export function ReorderList({ tripId, items, meta, children }: { tripId: ID; ite
     view,
     drag,
     confirm,
+    clearing,
     busy,
     hintId,
     register: (id, el) => {
@@ -210,15 +234,25 @@ export function ReorderList({ tripId, items, meta, children }: { tripId: ID; ite
     const item = items.find((i) => i.id === confirm.itemId);
     if (!item || item.kind !== "place") return;
     const { name, isStay } = meta[item.id];
+    const retime = confirm.newTime !== confirm.oldTime;
     startTransition(async () => {
-      const r = await updateVisitAction(tripId, item.id, item.day, { day: isStay ? null : item.day, time: confirm.newTime ?? "", note: item.note });
-      if (r?.error) {
-        setError(r.error);
-        return;
+      if (retime) {
+        const r = await updateVisitAction(tripId, item.id, item.day, { day: isStay ? null : item.day, time: confirm.newTime ?? "", note: item.note });
+        if (r?.error) {
+          setError(r.error);
+          return;
+        }
+      }
+      let hopError = "";
+      for (const id of clearing) {
+        const r = await saveHop(tripId, id, null);
+        if (r?.error) hopError ||= r.error;
       }
       // After an await, updates must be marked again so the preview clears together with the refreshed list.
       startTransition(close);
-      showFlash({ message: `ปรับเวลา ${name} เป็น ${confirm.newTime} แล้ว` });
+      const done = retime ? `ปรับเวลา ${name} เป็น ${confirm.newTime} แล้ว` : `ย้าย ${name} แล้ว`;
+      if (hopError) showFlash({ message: `${done} แต่ลบวิธีไปต่อไม่สำเร็จ: ${hopError}`, tone: "error" });
+      else showFlash({ message: clearing.length ? `${done} และลบวิธีไปต่อที่ไม่ตรงแล้ว` : done });
     });
   };
 
@@ -226,6 +260,11 @@ export function ReorderList({ tripId, items, meta, children }: { tripId: ID; ite
   const from = drag ? ids.indexOf(drag.id) : -1;
   const preview = drag && drag.to !== from ? planReorder(items, from, drag.to) : null;
   const name = confirm ? (meta[confirm.itemId]?.name ?? "") : "";
+  const retime = confirm ? confirm.newTime !== confirm.oldTime : false;
+  const staleHops = (confirm?.staleHopIds ?? []).flatMap((id) => {
+    const hop = items.find((i) => i.id === id)?.travelToNext;
+    return hop ? [{ id, text: `${names[id] ?? ""} (${hopText(hop)})`, canClear: hopEditIds.includes(id) }] : [];
+  });
 
   return (
     <Ctx.Provider value={ctx}>
@@ -247,17 +286,33 @@ export function ReorderList({ tripId, items, meta, children }: { tripId: ID; ite
       <ConfirmDialog
         open={confirm !== null}
         tone="primary"
-        title="ปรับเวลาให้ตรงลำดับใหม่?"
+        title={retime ? "ปรับเวลาให้ตรงลำดับใหม่?" : "ยืนยันลำดับใหม่?"}
         description={
-          confirm?.oldTime
-            ? `เวลา ${confirm.oldTime} ของ ${name} ไม่ตรงกับลำดับใหม่ จะเปลี่ยนเป็น ${confirm.newTime}`
-            : `${name} ยังไม่มีเวลา จะใส่เวลา ${confirm?.newTime ?? ""} ให้ตรงกับลำดับใหม่`
+          !retime
+            ? `ย้าย ${name} ไปลำดับใหม่`
+            : confirm?.oldTime
+              ? `เวลา ${confirm.oldTime} ของ ${name} ไม่ตรงกับลำดับใหม่ จะเปลี่ยนเป็น ${confirm.newTime}`
+              : `${name} ยังไม่มีเวลา จะใส่เวลา ${confirm?.newTime ?? ""} ให้ตรงกับลำดับใหม่`
         }
-        confirmLabel="ปรับเวลา"
+        confirmLabel={retime ? "ปรับเวลา" : "ยืนยัน"}
         pending={pending}
         onConfirm={save}
         onCancel={close}
       >
+        {staleHops.length ? (
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {staleHops.map((h) => (
+              <li key={h.id} className="flex items-start gap-2 rounded-chip bg-interest-soft px-3 py-2 text-[13px] leading-[1.5] text-interest-ink">
+                <Icon name="route" size={14} className="mt-[3px] shrink-0" />
+                <span>
+                  {h.canClear
+                    ? `ลบวิธีไปต่อของ ${h.text} เพราะที่ถัดไปเปลี่ยน`
+                    : `วิธีไปต่อของ ${h.text} จะไม่ตรงเพราะที่ถัดไปเปลี่ยน (ต้องให้เจ้าของรายการแก้)`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {error ? (
           <p role="alert" className="m-0 rounded-chip bg-danger-soft px-3 py-2 text-[13px] font-semibold text-danger-ink">
             {error}
@@ -273,6 +328,7 @@ export function ReorderRow({ id, children }: { id: ID; children: ReactNode }) {
   const c = useReorder();
   const idx = c ? c.view.indexOf(id) : -1;
   const lifted = c?.drag?.id === id;
+  const clearing = c?.clearing.includes(id);
   return (
     <li
       ref={(el) => c?.register(id, el)}
@@ -280,7 +336,12 @@ export function ReorderRow({ id, children }: { id: ID; children: ReactNode }) {
       data-lifted={lifted ? "" : undefined}
       style={{ order: idx + 1, transform: lifted ? `translateY(${c!.drag!.dy}px)` : undefined }}
       // While lifted, its rail and its hop to the next stop (which no longer applies) stay hidden.
-      className={cn("group/row flex gap-3", lifted && "relative z-20 [&_article]:shadow-lift [&_article~*]:invisible")}
+      // A Hop the open confirm sheet will remove is struck through in the preview.
+      className={cn(
+        "group/row flex gap-3",
+        lifted && "relative z-20 [&_article]:shadow-lift [&_article~*]:invisible",
+        clearing && "[&_article~*]:line-through [&_article~*]:opacity-50",
+      )}
     >
       {children}
     </li>
