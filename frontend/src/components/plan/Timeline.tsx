@@ -45,7 +45,13 @@ export function Timeline({ items, places, documents, base, hopEdit, expenses, ar
     }
   }
   return (
-    <ReorderList tripId={hopEdit?.tripId ?? ""} items={items} meta={draggable}>
+    <ReorderList
+      tripId={hopEdit?.tripId ?? ""}
+      items={items}
+      meta={draggable}
+      names={Object.fromEntries(items.map((item) => [item.id, itemName(item)]))}
+      hopEditIds={hopEdit?.itemIds ?? []}
+    >
       <ol className="m-0 flex list-none flex-col p-0">
         {arrivals.map(({ item, departDay }, i) => (
           <li key={`arrive-${item.id}`} className="flex gap-3">

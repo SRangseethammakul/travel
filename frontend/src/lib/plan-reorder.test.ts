@@ -35,7 +35,7 @@ function landsAt(items: PlanItem[], from: number, to: number): number {
 describe("planReorder", () => {
   it("retimes to the midpoint between the new neighbours, rounded to 5 minutes", () => {
     const items = [place("09:00"), place("10:00"), place("14:00")];
-    expect(planReorder(items, 2, 1)).toEqual({ kind: "ok", itemId: items[2].id, oldTime: "14:00", newTime: "09:30" });
+    expect(planReorder(items, 2, 1)).toEqual({ kind: "ok", itemId: items[2].id, oldTime: "14:00", newTime: "09:30", staleHopIds: [] });
     expect(landsAt(items, 2, 1)).toBe(1);
     const odd = [place("09:00"), place("09:20"), place("12:00")];
     expect(planReorder(odd, 2, 1)).toMatchObject({ newTime: "09:10" });
@@ -120,5 +120,44 @@ describe("planReorder", () => {
         if (r.kind === "ok") expect(landsAt(items, from, to), `${from}→${to}`).toBe(to);
       }
     }
+  });
+
+  describe("staleHopIds", () => {
+    const walk = { mode: "walk", minutes: 20, note: "ข้ามสะพานอาซึมะ" } as const;
+    const hopped = (time: string, id: string): PlacePlanItem => ({ ...place(time, id), travelToNext: { mode: "train", minutes: 10 } });
+
+    it("Tokyo day 2: Shabu dragged above Skytree makes Sensoji's walk to Skytree stale", () => {
+      const sensoji = { ...place("09:00", "sensoji"), travelToNext: walk };
+      const items = [sensoji, place("11:30", "skytree"), place("18:00", "shabu")];
+      expect(planReorder(items, 2, 1)).toEqual({ kind: "ok", itemId: "shabu", oldTime: "18:00", newTime: "10:15", staleHopIds: ["sensoji"] });
+    });
+
+    it("lists the item before the old slot, the moved item and the item before the new slot", () => {
+      const items = [hopped("09:00", "a"), hopped("10:00", "b"), hopped("11:00", "c"), hopped("12:00", "d"), hopped("13:00", "e")];
+      // b moves between d and e: a's next was b (now c), b's next was c (now e), d's next was e (now b).
+      expect(planReorder(items, 1, 3)).toMatchObject({ kind: "ok", staleHopIds: ["a", "b", "d"] });
+    });
+
+    it("a move to the top: the moved item and the item that was before it", () => {
+      const items = [hopped("09:00", "a"), hopped("10:00", "b"), hopped("11:00", "c")];
+      expect(planReorder(items, 2, 0)).toMatchObject({ kind: "ok", newTime: "08:00", staleHopIds: ["b", "c"] });
+    });
+
+    it("a move to the end: the last item's hop counts as stale since it has no next any more", () => {
+      const items = [hopped("09:00", "a"), hopped("10:00", "b"), place("11:00", "c")];
+      // a's next was b (now c), b's next was c (now none); c had no Hop.
+      expect(planReorder(items, 1, 2)).toMatchObject({ kind: "ok", newTime: "12:00", staleHopIds: ["a", "b"] });
+    });
+
+    it("only items that have a Hop are listed, without duplicates", () => {
+      const items = [hopped("09:00", "a"), place("10:00", "b"), place("11:00", "c")];
+      // Swapping neighbours: a is before the old slot and before the new one at the same time.
+      expect(planReorder(items, 2, 1)).toMatchObject({ kind: "ok", staleHopIds: ["a"] });
+    });
+
+    it("a no-op drop leaves every Hop alone", () => {
+      const items = [hopped("09:00", "a"), hopped("10:00", "b"), hopped("11:00", "c")];
+      expect(planReorder(items, 1, 1)).toMatchObject({ kind: "ok", newTime: "10:00", staleHopIds: [] });
+    });
   });
 });

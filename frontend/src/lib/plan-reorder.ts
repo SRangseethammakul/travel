@@ -5,10 +5,11 @@ import type { ID, PlanItem } from "@/lib/api/types";
  * field: a day is sorted by time (untimed last, then insertion order), so a new order can
  * only be kept by giving the moved item a new time. Only the moved item changes, so an
  * editor never retimes someone else's item. Transit items never move; their ticket times
- * are fixed bounds.
+ * are fixed bounds. A Hop describes travel to the next stop, so every Hop whose next stop
+ * changes with the move is stale (`staleHopIds`).
  */
 export type PlanReorder =
-  | { kind: "ok"; itemId: ID; oldTime: string | null; newTime: string | null }
+  | { kind: "ok"; itemId: ID; oldTime: string | null; newTime: string | null; staleHopIds: ID[] }
   | { kind: "blocked"; reason: string };
 
 const DAY_END = 23 * 60 + 55;
@@ -40,12 +41,23 @@ function landsAt(items: readonly PlanItem[], from: number, time: string | null):
   return rows.findIndex((r) => r.i === from);
 }
 
+/** Items with a Hop whose next stop (none for the last item) differs between `items` and the moved order. */
+function staleHops(items: readonly PlanItem[], from: number, to: number): ID[] {
+  const moved = items.filter((_, i) => i !== from);
+  moved.splice(to, 0, items[from]);
+  const nextOf = (list: readonly PlanItem[]) => new Map(list.map((item, i) => [item.id, list[i + 1]?.id ?? null]));
+  const before = nextOf(items);
+  const after = nextOf(moved);
+  return items.filter((item) => item.travelToNext && before.get(item.id) !== after.get(item.id)).map((item) => item.id);
+}
+
 /** Moves `items[from]` to index `to` (array-move semantics) and says what time keeps it there. */
 export function planReorder(items: readonly PlanItem[], from: number, to: number): PlanReorder {
   const moved = items[from];
   if (!moved || to < 0 || to >= items.length) return { kind: "blocked", reason: "ย้ายไปตำแหน่งนี้ไม่ได้" };
   if (moved.kind !== "place") return { kind: "blocked", reason: "ตั๋วเดินทางย้ายลำดับไม่ได้ เวลาตามตั๋ว" };
-  const unchanged = { kind: "ok", itemId: moved.id, oldTime: moved.time, newTime: moved.time } as const;
+  // Nothing is saved, so the order (and every Hop) stays as it is.
+  const unchanged: PlanReorder = { kind: "ok", itemId: moved.id, oldTime: moved.time, newTime: moved.time, staleHopIds: [] };
   if (from === to) return unchanged;
 
   const rest = items.filter((_, i) => i !== from);
@@ -82,5 +94,5 @@ export function planReorder(items: readonly PlanItem[], from: number, to: number
 
   const newTime = toTime(newMinutes);
   if (landsAt(items, from, newTime) !== to) return { kind: "blocked", reason: "ย้ายไปตำแหน่งนี้ไม่ได้ แก้เวลาเองในเมนู ⋯" };
-  return { kind: "ok", itemId: moved.id, oldTime: moved.time, newTime };
+  return { kind: "ok", itemId: moved.id, oldTime: moved.time, newTime, staleHopIds: staleHops(items, from, to) };
 }
